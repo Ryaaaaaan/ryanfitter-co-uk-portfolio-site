@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-PROFILE_VERSION = 5
+PROFILE_VERSION = 6
 # Documented CV evidence: ecommerce merchandising (25k+ SKUs), Shopify,
 # BigCommerce, Akeneo PIM, Magento, SEO, paid marketing, Google Analytics,
 # conversion optimisation, website redesign and email/CRM campaigns.
@@ -27,6 +27,14 @@ ROLE_PATTERNS = {
     "Management": (r"\bmanager\b", r"management", r"\bteam lead\b", r"\bhead of\b"),
 }
 # CV evidence weights. Specialist UI design has deliberately lower weight than UX.
+# Explicit requirements for common commerce platforms help distinguish a known
+# evidence gap from a role whose requirements simply were not stated.
+REQUIRED_PLATFORM_GAPS = {
+    "Salesforce Commerce Cloud": r"\b(?:salesforce commerce cloud|sfcc)\b",
+    "SAP Commerce Cloud": r"\b(?:sap commerce cloud|hybris)\b",
+    "Oracle Commerce": r"\boracle commerce\b",
+}
+
 CV_WEIGHTS = {
     "Ecommerce": 25, "Merchandising": 25, "UX": 17, "UI": 4,
     "Marketing": 24, "SEO": 22, "CRM & email": 18,
@@ -149,10 +157,20 @@ def profile(title: str, description: str = "", employment: str = "",
         cv -= 18  # CV does not establish specialist visual/UI craft.
     if _found(lower_title, r"\bdeveloper\b|\bengineer\b|\bdata scientist\b"):
         cv -= 15
+    required_skill_gaps = []
+    for platform, pattern in REQUIRED_PLATFORM_GAPS.items():
+        requirement = re.search(
+            r"(?:\b(?:essential|required|mandatory|must.have)\b.{0,70}" + pattern +
+            r"|" + pattern + r".{0,70}\b(?:essential|required|mandatory|must.have)\b)",
+            combined, re.I,
+        )
+        if requirement:
+            required_skill_gaps.append(platform)
+    cv -= min(18, 10 * len(required_skill_gaps))
     cv = max(10, min(98, int(cv)))
 
-    # Explicit office-day counts give a much more useful gradient than treating
-    # one day on site the same as five. Unspecified hybrid remains conservative.
+    # Missing work-pattern evidence is uncertainty, not a confirmed conflict.
+    # Explicit office-day counts give a gradient; known office requirements rank lower.
     office_day_match = re.search(
         r"\b([1-5]|one|two|three|four|five)\s*days?\s*(?:(?:a|per)\s*week\s*)?"
         r"(?:in|at|on)\s*(?:the\s*)?(?:office|site)\b",
@@ -179,13 +197,13 @@ def profile(title: str, description: str = "", employment: str = "",
         remote_points = 0
     elif _found(location.lower(), r"\b(remote|work from home|home.based|worldwide|anywhere)\b"):
         remote_status = "Remote-labelled (unverified)"
-        remote_points = 88
+        remote_points = 80
     elif _found(spec, r"\b(fully remote|100% remote|work from home)\b"):
         remote_status = "Remote claimed in listing (unverified)"
-        remote_points = 88
+        remote_points = 80
     else:
         remote_status = "Remote arrangement unclear"
-        remote_points = 45
+        remote_points = 68
 
     low, high = _hours(hours + " " + description[:1800])
     employment_low = employment.lower()
@@ -203,16 +221,16 @@ def profile(title: str, description: str = "", employment: str = "",
             hour_points = 26
             hours_fit = "Full-time hours"
     elif _found(employment_low, r"\b(part.time|part time|freelance)\b"):
-        hour_points = 79
+        hour_points = 80
         hours_fit = "Part-time / freelance (hours unconfirmed)"
     elif _found(employment_low, r"\b(contract|temporary)\b"):
-        hour_points = 64
+        hour_points = 72
         hours_fit = "Contract (hours unconfirmed)"
     elif _found(employment_low, r"\bfull.time\b"):
         hour_points = 30
         hours_fit = "Full-time (hours unconfirmed)"
     else:
-        hour_points = 48
+        hour_points = 70
         hours_fit = "Hours not specified"
 
     support = [label for label, pattern in SUPPORT_PATTERNS.items() if _found(spec, pattern)]
@@ -291,12 +309,18 @@ def profile(title: str, description: str = "", employment: str = "",
             evidence.append("CV experience: " + CV_ROLE_EVIDENCE[tag])
     if tool_hits:
         evidence.append("CV overlap: " + ", ".join(tool_hits[:5]))
+    for platform in required_skill_gaps:
+        evidence.append("Explicit essential platform requirement not evidenced in CV: " + platform)
     if cv < 65 and "UI" in tags:
         evidence.append("Specialist UI design experience not demonstrated on the CV")
     if seniority == "Head / director":
         evidence.append("Higher seniority than CV directly demonstrates")
     evidence.append(hours_fit)
+    if low is None:
+        evidence.append("Hours are unknown: a modest uncertainty deduction applies, but this ranks above a confirmed full-time mismatch.")
     evidence.append(remote_status)
+    if remote_status == "Remote arrangement unclear":
+        evidence.append("Work arrangement is unknown: a modest uncertainty deduction applies, but this ranks above confirmed hybrid or office requirements.")
     if geography_adjustment:
         evidence.append(
             f"Geography / UK employment uncertainty: {geography_adjustment} working-fit points; "
@@ -333,5 +357,5 @@ def profile(title: str, description: str = "", employment: str = "",
         "source_adjustment": source_adjustment,
         "cross_border_review": cross_border,
         "uk_restricted": restricted,
-        "score_basis": "Rules-based estimate using CV and job text; UK-listing scope and source-priority adjustments affect ranking, not verified hiring eligibility.",
+        "score_basis": "Rules-based estimate using CV and job text; unknown work details receive modest uncertainty deductions, while explicit mismatches and required platform gaps receive stronger penalties. UK-listing scope and source-priority adjustments affect ranking, not verified hiring eligibility.",
     }
