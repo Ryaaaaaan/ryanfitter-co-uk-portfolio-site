@@ -350,6 +350,22 @@ def create_app() -> Flask:
             abort(401)
         return jsonify(matches.list())
 
+    @app.post("/admin/api/job-matches/import")
+    def import_job_matches():
+        if not signed_in():
+            abort(401)
+        if not can_write():
+            abort(403)
+        payload = request.get_json(silent=True)
+        rows = payload.get("jobs") if isinstance(payload, dict) else None
+        if not isinstance(rows, list) or len(rows) > 25:
+            return jsonify({"error": "Provide a JSON object with a jobs array of up to 25 listings."}), 400
+        try:
+            result = matches.import_external(rows)
+            return jsonify(result)
+        except (TypeError, ValueError):
+            return jsonify({"error": "Could not import these job findings. Check the JSON and required fields."}), 400
+
     @app.post("/admin/api/job-scans")
     def start_job_scan():
         if not signed_in():

@@ -42,7 +42,7 @@ class ProfileTests(unittest.TestCase):
         self.assertIn("Merchandising", p["role_tags"])
         self.assertEqual(p["seniority"], "Managerial title")
         self.assertIn("unverified", p["remote_status"].lower())
-        self.assertEqual(p["profile_version"], 4)
+        self.assertEqual(p["profile_version"], 5)
 
     def test_uk_listings_rank_ahead_of_worldwide_for_equivalent_cv_fit(self):
         args = ("Ecommerce Merchandising Manager", "Shopify Akeneo SEO product data",
@@ -241,7 +241,7 @@ class CredentialledSourcesTests(unittest.TestCase):
         with patch.dict(os.environ, {"REED_API_KEY": "fixture"}), \
              patch("backend.job_matches.requests.get", return_value=MockResponse()) as api:
             rows = reed_jobs()
-        self.assertEqual(len(rows), 5)  # one relevant remote job per search keyword
+        self.assertEqual(len(rows), 11)  # one relevant remote job per expanded search keyword
         self.assertTrue(all(x["company"] == "UK Retail" for x in rows))
         self.assertEqual(api.call_args.kwargs["auth"], ("fixture", ""))
 
@@ -260,7 +260,7 @@ class CredentialledSourcesTests(unittest.TestCase):
         with patch.dict(os.environ, {"ADZUNA_APP_ID":"fixture-id", "ADZUNA_APP_KEY":"fixture-key"}), \
              patch("backend.job_matches.requests.get", return_value=MockResponse()) as api:
             rows = adzuna_jobs()
-        self.assertEqual(len(rows), 4)
+        self.assertEqual(len(rows), 8)
         self.assertEqual(api.call_args.args[0], "https://api.adzuna.com/v1/api/jobs/gb/search/1")
         self.assertEqual(api.call_args.kwargs["params"]["app_key"], "fixture-key")
 

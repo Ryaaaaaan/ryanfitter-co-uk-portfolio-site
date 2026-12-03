@@ -6,7 +6,8 @@
 - The board shows CV fit, working-arrangement fit and overall heuristic scores, role/seniority tags, hours when supplied, source attribution and explicit remote/UK caveats. Relevance is a SORT option, not a filter. Filter separately by role focus, seniority or hours.
 - **Save to applications** copies a vacancy into the private tracker at `/admin/jobs`. It is not an actual job application.
 - **Not relevant** dismisses a vacancy; future scans will not show it again.
-- Run scan now starts an in-process, nonblocking scan (requires your authenticated session + CSRF token). The page checks for completion while it is open.
+- Run scan now starts an in-process, nonblocking scan of configured feed APIs (requires your authenticated session + CSRF token). The page checks for completion while it is open.
+- **Import job findings** accepts the compact `{"jobs":[...]}` JSON block from the scheduled ChatGPT search. It adds up to 25 current listings, validates HTTPS URLs, applies the same role-fit profile, deduplicates by company/title and preserves saved/dismissed choices. This is a user-operated import, not a site scan or automatic ChatGPT-to-site sync.
 - The three named matches from the 11 November 2026 ChatGPT search are seeded on first access, with verified job listing links and caveats. This is a *one-off import*, not a live integration with ChatGPT automation output.
 
 ## Recurring scans
@@ -30,13 +31,13 @@ Optional API credentials are configured on the host in root-only mode-0600 `/etc
 
 First-party ATS feeds such as Greenhouse/Lever may be added later for explicitly selected employers. These do not provide a universal cross-employer search API.
 
-The three free feeds do not claim to cover LinkedIn, Indeed, YunoJuno, employer career sites or the ChatGPT scheduled search, which has broader public-web access. This is not a unified feed of the old ChatGPT reports; there is no native webhook/export channel available from the scheduled ChatGPT automation to a private website.
+LinkedIn, Indeed, YunoJuno and direct employer sites are not part of the website API scanner. The ChatGPT scheduled search already runs Monday, Wednesday and Friday at approximately 08:00 Europe/London and searches publicly accessible results, including LinkedIn and Indeed. Its output now includes a compact JSON import block for this private board. The import is a user-operated bridge; there is no direct webhook from the ChatGPT automation to the site. The scanner never automates or scrapes LinkedIn/Indeed pages.
 
 ## CV, lifestyle and seniority matching
 
 Reviewed against the latest uploaded November 2026 CV, not a model-inferred profile:
 - Direct experience includes ecommerce merchandising, catalogues and promotions across 25,000+ SKUs, Shopify, BigCommerce, Akeneo PIM, Magento, SEO, marketing, analytics, CRO, email/CRM, UX-led website redesigns and eBay.
-- Strongest role tags: Ecommerce, Merchandising, Product data & PIM, Marketing, SEO, Analytics & CRO, CRM & email, UX and Marketplace.
+- Strongest role tags: Ecommerce, Merchandising, Product data & PIM, Marketing, SEO, Analytics & CRO, CRM & email, UX and Marketplace. Feed queries now cover ecommerce/digital and online trading, ecommerce operations, merchandising/category management, product data/PIM, platform operations, SEO/marketing, CRM/email, web analytics/CRO, marketplace and website content; the same CV profile accepts relevant analyst, coordinator, executive, specialist and manager title variations.
 - Specialist **UI design** has weaker demonstrated evidence than ecommerce UX work. Pure engineering or head-of-function roles are treated cautiously.
 - Role tags are derived primarily from job titles, with specification fallback. Seniority labels are title-based: Head / director, Senior / lead, Managerial title, Junior / entry, Not stated. Managerial title does not prove people management.
 - **CV fit (0–100)**: skills, role area, tools and seniority observed in the CV.

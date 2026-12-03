@@ -66,6 +66,11 @@
 .matches-explanation ul{margin:8px 0 14px;padding-left:18px;display:grid;gap:4px}
 .matches-status-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .matches-status-head button{font-size:12px;padding:8px 11px!important;background:#f8fbf9!important;border-color:#abcab5!important}
+.matches-status-actions{display:flex;gap:8px;flex-wrap:wrap}
+.matches-import-field{display:grid;gap:7px;color:#4a6654;font-weight:750;font-size:12px}
+.matches-import-field textarea{width:100%;min-height:220px;resize:vertical;border:1px solid #c5d3c8;border-radius:6px;padding:12px;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:#263c2d;background:#fbfdfb}
+.matches-import-actions{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.matches-import-actions small{color:#718175;font-size:11px}
 .matches-health-panel{border:1px solid #dce6df;background:#fff;padding:20px 22px;margin:13px 0 20px;border-radius:9px}
 .matches-health-heading h3{font-size:19px;margin:0 0 6px;letter-spacing:-.03em}
 .matches-health-heading p{color:#657569;font-size:12px;margin:0 0 18px}
