@@ -1,7 +1,7 @@
 """Private, deduplicated UK-remote ecommerce job matches and scheduled feed scanner.
 
-Sources: Himalayas, Remotive and Jobicy public job APIs. Never claim an employer's
-working pattern is verified solely because a job board classifies it 'remote'.
+Sources: Himalayas, Remotive and Jobicy public job APIs, plus configured official APIs.
+External ChatGPT findings are explicitly user-imported; this module does not scrape LinkedIn.
 """
 from __future__ import annotations
 
@@ -19,7 +19,12 @@ from urllib.parse import urlparse
 import requests
 from backend.job_profile import profile as career_profile, PROFILE_VERSION
 
-SEARCH_TERMS = ("ecommerce", "digital marketing", "shopify", "seo", "merchandising", "email marketing", "product data", "crm")
+SEARCH_TERMS = (
+    "ecommerce", "ecommerce operations", "digital trading", "online trading",
+    "ecommerce merchandising", "category management", "product data", "PIM",
+    "Shopify BigCommerce", "SEO marketing", "CRM email marketing",
+    "web analytics conversion", "marketplace ecommerce", "website content",
+)
 ROLE_WORDS = ("ecommerce", "e-commerce", "digital marketing", "merchandis", "online trading",
               "shopify", "seo", "crm", "email marketing", "marketplace", "web analyst",
               "website", "digital content", "digital trading", "growth marketing",
@@ -238,6 +243,50 @@ class MatchStore:
             if row.rowcount != 1:
                 raise LookupError("Match not found.")
             db.commit()
+
+    def import_external(self, rows):
+        """Import compact user-provided findings without crawling third-party sites."""
+        added = existing = skipped = 0
+        stamp = now()
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            for row in rows:
+                if not isinstance(row, dict):
+                    skipped += 1
+                    continue
+                source = plain(row.get("source", ""))[:80] or "ChatGPT search"
+                posted = str(row.get("posted", ""))[:10]
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", posted):
+                    posted = ""
+                candidate = normalize({
+                    "title": row.get("title", ""), "company": row.get("company", ""),
+                    "apply_url": row.get("apply_url", ""),
+                    "source": "ChatGPT import · " + source,
+                    "location": row.get("location", ""), "salary": row.get("salary", ""),
+                    "posted": posted, "employment_type": row.get("employment_type", ""),
+                    "hours": row.get("hours", ""),
+                    "description": str(row.get("summary", ""))[:300],
+                    "reason": str(row.get("reason", ""))[:300],
+                    "warning": str(row.get("warning", ""))[:300] or
+                               "Imported from an external search. Verify the original listing is live and confirm its terms.",
+                })
+                if not candidate:
+                    skipped += 1
+                    continue
+                present = db.execute("SELECT state FROM job_matches WHERE key=?",
+                                     (candidate["key"],)).fetchone()
+                if present:
+                    existing += 1
+                    db.execute("UPDATE job_matches SET data=?,last_seen=? WHERE key=?",
+                               (json.dumps(candidate), stamp, candidate["key"]))
+                else:
+                    added += 1
+                    db.execute(
+                        "INSERT INTO job_matches (key,data,state,first_seen,last_seen) VALUES(?,?,?,?,?)",
+                        (candidate["key"], json.dumps(candidate), "new", stamp, stamp),
+                    )
+            db.commit()
+        return {"added": added, "existing": existing, "skipped": skipped}
 
     def begin(self):
         with self.connect() as db:
@@ -465,7 +514,12 @@ def reed_jobs():
     if not key:
         return []
     matched = []
-    for term in ("ecommerce", "digital merchandising", "online trading", "UX", "SEO marketing"):
+    for term in (
+        "ecommerce", "ecommerce operations", "digital merchandising",
+        "online trading", "category management", "product data PIM",
+        "Shopify BigCommerce", "SEO marketing", "CRM email marketing",
+        "web analytics conversion", "marketplace ecommerce",
+    ):
         r = requests.get(
             "https://www.reed.co.uk/api/1.0/search",
             params={"keywords": term, "resultsToTake": 50, "resultsToSkip": 0},
@@ -513,7 +567,11 @@ def adzuna_jobs():
     if not (app_id and app_key):
         return []
     matched = []
-    for term in ("remote ecommerce", "remote digital marketing", "remote UX", "remote merchandising"):
+    for term in (
+        "remote ecommerce", "remote ecommerce trading", "remote digital marketing",
+        "remote merchandising", "remote product data", "remote SEO",
+        "remote CRM email", "remote ecommerce analytics",
+    ):
         r = requests.get(
             "https://api.adzuna.com/v1/api/jobs/gb/search/1",
             params={"app_id": app_id, "app_key": app_key, "results_per_page": 50,
