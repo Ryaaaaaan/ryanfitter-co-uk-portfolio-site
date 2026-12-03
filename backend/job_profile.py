@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-PROFILE_VERSION = 4
+PROFILE_VERSION = 5
 # Documented CV evidence: ecommerce merchandising (25k+ SKUs), Shopify,
 # BigCommerce, Akeneo PIM, Magento, SEO, paid marketing, Google Analytics,
 # conversion optimisation, website redesign and email/CRM campaigns.
@@ -57,6 +57,11 @@ TITLE_ROLE_ELIGIBILITY = (
     r"\bproduct data", r"\bpim\b", r"\bmarketplace\b", r"\bshopify\b",
     r"\bcontent manager\b", r"\bcontent executive\b", r"\bdigital trading",
     r"\bgrowth\b", r"\bconversion\b", r"\bdigital product",
+    r"\bcategory\b", r"\bcatalog(?:ue)?\b", r"\bproduct listings?\b",
+    r"\bproduct content\b", r"\bproduct information\b",
+    r"\bmarketplace\b", r"\becommerce operations\b",
+    r"\b(digital|web|ecommerce|e-commerce) analyst\b",
+    r"\b(digital|web|ecommerce|e-commerce) operations\b",
 )
 SUPPORT_PATTERNS = {
     "Flexible working mentioned": r"flexible working|flexible hours|flexible schedule|flexitime|flexi.time",
