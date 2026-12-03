@@ -11,7 +11,7 @@
 
 ## Recurring scans
 
-`.github/workflows/job-scan.yml` executes Monday, Wednesday and Friday around **8 AM Europe/London**, adjusting for BST/GMT. GitHub Actions may start scheduled jobs later than the advertised time.
+`.github/workflows/job-scan.yml` targets Monday, Wednesday and Friday at **08:00 Europe/London**. Separate 07:00 and 08:00 UTC cron entries cover BST and GMT; the workflow selects the slot from the current London UTC offset. It does not compare against the runner's actual start hour, so GitHub scheduling delays do not cause the scan to be skipped.
 
 An extra scan occurs after a successful website deployment, as a health and freshness check. Manual workflow_dispatch is also available on GitHub.
 
@@ -21,18 +21,12 @@ The scanner uses approved third-party JSON sources:
 - [Himalayas Remote Jobs API](https://himalayas.app/docs/remote-jobs-api) — source attributed and external apply link left unchanged.
 - [Remotive public jobs API](https://remotive.com/remote-jobs/api) — source attributed and original Remotive URL preserved.
 - [Jobicy public jobs API](https://jobicy.com) — European or worldwide remote postings from a public API.
-- **Reed Jobseeker API** (optional, requires an approved developer key) — official search API; no unauthorised scraping.
+- **Reed Jobseeker API** (optional, requires a Reed developer key) — official search API; no unauthorised scraping.
 - **Adzuna UK jobs API** (optional, requires personal-use app ID and app key) — official search API; adhere to its terms and tier limits.
 
-Optional credentials are **not supplied or active by default**. To enable the adapters, provision root-only mode-0600 `/etc/ryanfitter-job-feeds.env` outside Git:
-```dotenv
-REED_API_KEY=YOUR_ISSUED_REED_KEY
-ADZUNA_APP_ID=YOUR_APP_ID
-ADZUNA_APP_KEY=YOUR_APP_KEY
-```
-Run the usual deployment afterward to restart the web service and refresh the feed scanner. Never commit credentials or share them in chat.
+Optional API credentials are configured on the host in root-only mode-0600 `/etc/ryanfitter-job-feeds.env`, outside Git. The scan health panel reports each source as success, error or not-configured, which can confirm whether a configured Reed key is being used. Never commit credentials or share them in chat.
 
-**Indeed**: no direct site integration is currently authorised. Indeed's developer APIs are subject to its partner programme, and its site terms prohibit unauthorised scraping. Use Indeed searches in a browser and add vacancies manually; don't turn on a browser scraper.
+**Indeed**: the current feed does not ingest Indeed results. Indeed's job-search APIs require partner access, and automated scraping is not authorized without express permission. Indeed also offers a Publisher JavaScript Plugin for displaying its search experience on publisher sites; that is an embedded Indeed search, not a feed that this board can independently score, deduplicate or save. Until an approved data integration is available, add Indeed vacancies manually from the employer/Indeed listing. Do not scrape Indeed.
 
 First-party ATS feeds such as Greenhouse/Lever may be added later for explicitly selected employers. These do not provide a universal cross-employer search API.
 
