@@ -200,7 +200,7 @@ def profile(title: str, description: str = "", employment: str = "",
         remote_points = 80
     elif _found(spec, r"\b(fully remote|100% remote|work from home)\b"):
         remote_status = "Remote claimed in listing (unverified)"
-        remote_points = 88
+        remote_points = 80
     else:
         remote_status = "Remote arrangement unclear"
         remote_points = 68
