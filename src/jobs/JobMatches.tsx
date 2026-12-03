@@ -49,6 +49,7 @@ export function JobMatches({csrf}:{csrf:string}){
  const [pay,setPay]=useState('all');
  const [minCV,setMinCV]=useState('0');
  const [healthOpen,setHealthOpen]=useState(false);
+ const [importOpen,setImportOpen]=useState(false),[importText,setImportText]=useState('');
  async function load(silent=false){
    if(!silent)setLoading(true);
    try{
@@ -127,6 +128,22 @@ export function JobMatches({csrf}:{csrf:string}){
      setMessage(name==='save'?'Saved to Applications. You can update its stage and notes there.':'Match dismissed. It will not appear in future scan results.');
    }catch(e){setError(String(e));}finally{setBusy('');}
  }
+ async function importFindings(){
+   setBusy('import');setMessage('');setError('');
+   try{
+     const payload=JSON.parse(importText) as {jobs?:unknown};
+     if(!payload||!Array.isArray(payload.jobs))throw Error('Paste the JSON object with a jobs array.');
+     const r=await fetch('/admin/api/job-matches/import',{
+       method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
+       body:JSON.stringify(payload)
+     });
+     const data=await r.json() as {error?:string;added?:number;existing?:number;skipped?:number};
+     if(!r.ok)throw Error(data.error||'Unable to import findings.');
+     await load(true);
+     setImportText('');
+     setMessage(`Import complete: ${data.added||0} new, ${data.existing||0} already known, ${data.skipped||0} skipped.`);
+   }catch(e){setError(String(e));}finally{setBusy('');}
+ }
  async function trigger(){
    setBusy('scan');setMessage('');setError('');
    try{
@@ -162,12 +179,26 @@ export function JobMatches({csrf}:{csrf:string}){
   </div>
   <div className="matches-status">
    <div className="matches-status-head"><div><strong>Automatic scans:</strong> Monday · Wednesday · Friday, approximately 8 AM UK time, plus manual scans.</div>
-     <button type="button" aria-expanded={healthOpen} onClick={()=>setHealthOpen(!healthOpen)}>{healthOpen?'Hide scan health':'View scan health & history'}</button>
+     <div className="matches-status-actions">
+       <button type="button" aria-expanded={importOpen} onClick={()=>setImportOpen(!importOpen)}>{importOpen?'Close import':'Import job findings'}</button>
+       <button type="button" aria-expanded={healthOpen} onClick={()=>setHealthOpen(!healthOpen)}>{healthOpen?'Hide scan health':'View scan health & history'}</button>
+     </div>
    </div>
    <div>{latest?<>Most recent: <strong>{latest.status}</strong> · {latest.reviewed} distinct matches · {latest.added} new · {latest.existing??'—'} already known · {latest.saved_seen??'—'} already saved</>:'No feed scan recorded yet.'}</div>
    {latest?.details&&<div className="matches-scan-error">Source issues: {latest.details}</div>}
-   <p>Currently using Himalayas, Remotive and Jobicy. Reed and Adzuna can be enabled with developer API credentials. Indeed requires authorised partner access. Sources may disagree about remote status; check original vacancy details.</p>
+   <p>Feed scans use Himalayas, Remotive, Jobicy and any configured Reed or Adzuna APIs. ChatGPT search findings from LinkedIn, Indeed and other public sources can be imported below; importing does not rescan those sites.</p>
   </div>
+  {importOpen&&<section className="matches-health-panel matches-import-panel" aria-label="Import external job findings">
+    <div className="matches-health-heading"><h3>Import job findings</h3>
+      <p>Paste the final JSON block from your scheduled ChatGPT job search. This adds compact listing details and links; it does not crawl LinkedIn or other job boards.</p></div>
+    <label className="matches-import-field">Findings JSON<textarea value={importText} onChange={e=>setImportText(e.target.value)}
+      placeholder={'{\n  "jobs": [\n    {\n      "title": "Digital Merchandiser",\n      "company": "Example Ltd",\n      "apply_url": "https://example.com/jobs/123",\n      "source": "LinkedIn",\n      "location": "UK remote",\n      "hours": "15–20 hours/week",\n      "summary": "Short factual summary",\n      "reason": "Relevant ecommerce merchandising experience",\n      "warning": "Confirm hours and remote terms"\n    }\n  ]\n}'} />
+    </label>
+    <div className="matches-import-actions">
+      <small>Up to 25 jobs per import. Use current HTTPS listing URLs. No full job descriptions or CV text.</small>
+      <button type="button" className="matches-primary" disabled={!importText.trim()||busy!==''} onClick={()=>void importFindings()}>{busy==='import'?'Importing…':'Add findings to board'}</button>
+    </div>
+  </section>}
   {healthOpen&&<section className="matches-health-panel" aria-label="Scan health and history">
     <div className="matches-health-heading"><h3>Scan health</h3><p>Per-source checks and previous runs. Counts are deduplicated matches, not raw vacancies crawled.</p></div>
     <div className="matches-health-stats">
@@ -306,6 +337,6 @@ export function JobMatches({csrf}:{csrf:string}){
      {m.state==='new'&&<button type="button" disabled={busy!==''} onClick={()=>void action(m.key,'dismiss')}>Not relevant</button>}
    </div>
   </article>)}</div>}
-  <p className="matches-footer">The website scanner runs via GitHub Actions + AWS—not GPT Work. Your separate ChatGPT job-search automation runs independently. Indeed isn't scraped; Reed and Adzuna require configured developer credentials. Review employer eligibility, hours and travel terms before applying.</p>
+  <p className="matches-footer">Automatic feed scans run via GitHub Actions + AWS. The separate scheduled ChatGPT search can find public LinkedIn and other listings; paste its JSON output using Import job findings. Run scan now checks only the configured APIs. Review employer eligibility, hours and travel terms before applying.</p>
  </section>;
 }
