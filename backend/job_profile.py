@@ -169,8 +169,8 @@ def profile(title: str, description: str = "", employment: str = "",
     cv -= min(18, 10 * len(required_skill_gaps))
     cv = max(10, min(98, int(cv)))
 
-    # Explicit office-day counts give a much more useful gradient than treating
-    # one day on site the same as five. Unspecified hybrid remains conservative.
+    # Missing work-pattern evidence is uncertainty, not a confirmed conflict.
+    # Explicit office-day counts give a gradient; known office requirements rank lower.
     office_day_match = re.search(
         r"\b([1-5]|one|two|three|four|five)\s*days?\s*(?:(?:a|per)\s*week\s*)?"
         r"(?:in|at|on)\s*(?:the\s*)?(?:office|site)\b",
