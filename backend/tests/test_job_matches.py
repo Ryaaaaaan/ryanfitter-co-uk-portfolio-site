@@ -73,7 +73,7 @@ class MatchStoreTest(unittest.TestCase):
         self.store.state(old["key"], "saved")
         visible = self.store.get(old["key"])
         self.assertEqual(visible["state"], "saved")
-        self.assertEqual(visible["profile_version"], 5)
+        self.assertEqual(visible["profile_version"], 6)
         self.assertEqual(visible["uk_group"], "worldwide")
         self.assertLessEqual(visible["score"], 74)
         self.assertEqual(len(self.store.list()["matches"]), 4)  # 3 seed jobs + saved match
