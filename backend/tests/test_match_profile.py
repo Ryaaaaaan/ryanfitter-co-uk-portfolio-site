@@ -42,7 +42,7 @@ class ProfileTests(unittest.TestCase):
         self.assertIn("Merchandising", p["role_tags"])
         self.assertEqual(p["seniority"], "Managerial title")
         self.assertIn("unverified", p["remote_status"].lower())
-        self.assertEqual(p["profile_version"], 5)
+        self.assertEqual(p["profile_version"], 6)
 
     def test_uk_listings_rank_ahead_of_worldwide_for_equivalent_cv_fit(self):
         args = ("Ecommerce Merchandising Manager", "Shopify Akeneo SEO product data",
