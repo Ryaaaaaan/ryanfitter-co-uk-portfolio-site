@@ -106,6 +106,14 @@
  background:#fff!important;color:#2d6649!important;border-radius:6px!important;
  padding:10px 13px!important;font-weight:800!important;font-size:12px!important}
 .matches-reset-filters:hover{background:#edf5ee!important}
+.matches-source-filter{grid-column:span 2;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;
+ min-width:0;margin:0;padding:9px 12px;border:1px solid #d4e0d7;border-radius:6px;background:#fff}
+.matches-source-filter legend{padding:0 5px;color:#62736a;font-size:11px;font-weight:800}
+.matches-filters .matches-source-filter>label{display:inline-flex;align-items:center;gap:6px;min-width:0!important;
+ flex:none!important;color:#375442;font-size:12px;font-weight:650;cursor:pointer}
+.matches-filters .matches-source-filter input[type=checkbox]{width:15px;min-height:15px;max-width:15px;margin:0;accent-color:#26674c}
+.matches-location-status{padding:10px 12px;margin:0 0 12px;border-radius:6px;background:#edf4ef;
+ color:#45634e;font-size:12px;line-height:1.45}
 .matches-contract-review{padding:12px 14px;margin:10px 0;
  background:#f4f1ed;border:1px solid #e6d5bb;border-left:3px solid #b48140;
  border-radius:4px;color:#6a4c25;font-size:12px;line-height:1.55}
@@ -123,7 +131,7 @@
 .matches-card-actions .matches-saved{color:#29724e;background:#edf5ef;border:1px solid #c8decf}
 @media(max-width:1320px){.matches-filters{grid-template-columns:repeat(3,minmax(150px,1fr))}}
 @media(max-width:950px){.matches-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:660px){.matches-filters{grid-template-columns:1fr}.matches-filters label:last-of-type{grid-column:auto}
+@media(max-width:660px){.matches-filters{grid-template-columns:1fr}.matches-filters label:last-of-type{grid-column:auto}.matches-source-filter{grid-column:auto}
  .matches-card-actions{width:100%;display:grid;grid-template-columns:1fr 1fr}
  .matches-card-actions>*{min-width:0}
  .matches-card-actions>*:last-child:nth-child(3){grid-column:1/-1}
