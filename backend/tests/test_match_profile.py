@@ -42,7 +42,7 @@ class ProfileTests(unittest.TestCase):
         self.assertIn("Merchandising", p["role_tags"])
         self.assertEqual(p["seniority"], "Managerial title")
         self.assertIn("unverified", p["remote_status"].lower())
-        self.assertEqual(p["profile_version"], 6)
+        self.assertEqual(p["profile_version"], 7)
 
     def test_uk_listings_rank_ahead_of_worldwide_for_equivalent_cv_fit(self):
         args = ("Ecommerce Merchandising Manager", "Shopify Akeneo SEO product data",
@@ -140,6 +140,38 @@ class ProfileTests(unittest.TestCase):
         self.assertGreater(three["lifestyle_score"], four["lifestyle_score"])
         self.assertEqual(three["office_days"], 3)
         self.assertIn("3 office day", three["remote_status"])
+        three_onsite = profile("Ecommerce Manager", "Shopify, 3 days onsite", "Part-time",
+                               "20 hours per week", "UK remote")
+        self.assertEqual(three_onsite["office_days"], 3)
+        self.assertIn("3 office day", three_onsite["remote_status"])
+
+    def test_propel_ecommerce_onsite_terms_are_not_office_requirements(self):
+        merchandiser = profile(
+            "Digital Merchandiser (12 Month Contract)",
+            "Remote Digital Merchandiser; optimise category navigation, onsite merchandising "
+            "and product content across listing and detail pages. Salesforce Commerce Cloud "
+            "(SFCC) experience is essential; Bloomreach desirable.",
+            "Contract outside IR35", "", "UK remote",
+            "SFCC essential; weekly hours not disclosed.", "LinkedIn",
+        )
+        analyst = profile(
+            "Digital Analyst (6 Month Contract)",
+            "Remote Marketing Data Analyst. Use GA4, Databricks and Power BI to understand "
+            "how shoppers find products. Measure customer journeys, including how often they "
+            "use on-site search. Track conversion and checkout completion.",
+            "Contract outside IR35", "", "UK remote",
+            "Hours not stated; £300–£325/day; remote.", "LinkedIn",
+        )
+        for match in (merchandiser, analyst):
+            self.assertEqual(match["remote_status"], "Remote-labelled (unverified)")
+            self.assertIsNone(match["office_days"])
+            self.assertEqual(match["lifestyle_score"], 75)
+        self.assertEqual(merchandiser["score"], 69)
+        self.assertEqual(analyst["score"], 80)
+        self.assertIn(
+            "Explicit essential platform requirement not evidenced in CV: Salesforce Commerce Cloud",
+            merchandiser["fit_evidence"],
+        )
 
     def test_only_explicit_support_evidence(self):
         without = profile("Ecommerce Manager", "Shopify marketing",
