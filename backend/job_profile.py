@@ -36,7 +36,7 @@ REQUIRED_PLATFORM_GAPS = {
 }
 # These describe work performed on a website, not work at an employer's premises.
 ECOMMERCE_ONSITE_TERMS = re.compile(
-    r"\bon[- ]?site\s+(?:merchandising|search|promotions?|product content|content|trading)\b",
+    r"\bon[- ]?site\s+(?:merchandising|search)\b",
     re.I,
 )
 
