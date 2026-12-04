@@ -32,10 +32,10 @@ function sourceFamily(source:string){
  return found||(/chatgpt/i.test(source)?'ChatGPT findings':source||'Unknown');
 }
 function normalizedPlace(location:string){
- if(/remote|worldwide|anywhere|work from home|home-based|home based/i.test(location))return '';
  return location.split(/[,;|]|\s+\/\s+|\s+or\s+/i)
   .map(part=>part.trim())
-  .find(part=>part&&!/^(united kingdom|uk|great britain|england|scotland|wales|northern ireland|gb)$/i.test(part))||'';
+  .find(part=>part&&!/remote|worldwide|anywhere|work from home|home-based|home based|hybrid/i.test(part)&&
+   !/^(united kingdom|uk|great britain|england|scotland|wales|northern ireland|gb)$/i.test(part))||'';
 }
 async function geocodeLocation(value:string):Promise<Coordinates|null>{
  const query=value.trim();if(!query)return null;
@@ -174,7 +174,7 @@ export function JobMatches({csrf}:{csrf:string}){
  useEffect(()=>{
    if(sort!=='closest')return;
    let active=true;
-   setLocationStatus('Resolving Burnley and job locations…');
+   setLocationStatus('Resolving '+referenceLocation+' and job locations…');
    void (async()=>{
      let anchor=referenceCoordinates;
      if(!anchor){
