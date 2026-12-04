@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-PROFILE_VERSION = 6
+PROFILE_VERSION = 7
 # Documented CV evidence: ecommerce merchandising (25k+ SKUs), Shopify,
 # BigCommerce, Akeneo PIM, Magento, SEO, paid marketing, Google Analytics,
 # conversion optimisation, website redesign and email/CRM campaigns.
@@ -34,6 +34,11 @@ REQUIRED_PLATFORM_GAPS = {
     "SAP Commerce Cloud": r"\b(?:sap commerce cloud|hybris)\b",
     "Oracle Commerce": r"\boracle commerce\b",
 }
+# These describe work performed on a website, not work at an employer's premises.
+ECOMMERCE_ONSITE_TERMS = re.compile(
+    r"\bon[- ]?site\s+(?:merchandising|search|promotions?|product content|content|trading)\b",
+    re.I,
+)
 
 CV_WEIGHTS = {
     "Ecommerce": 25, "Merchandising": 25, "UX": 17, "UI": 4,
@@ -169,12 +174,18 @@ def profile(title: str, description: str = "", employment: str = "",
     cv -= min(18, 10 * len(required_skill_gaps))
     cv = max(10, min(98, int(cv)))
 
+    # Ecommerce uses "on-site" for work performed on a website. Remove those
+    # narrow phrases before looking for physical attendance signals.
+    workplace_text = ECOMMERCE_ONSITE_TERMS.sub(" ", combined)
     # Missing work-pattern evidence is uncertainty, not a confirmed conflict.
     # Explicit office-day counts give a gradient; known office requirements rank lower.
     office_day_match = re.search(
         r"\b([1-5]|one|two|three|four|five)\s*days?\s*(?:(?:a|per)\s*week\s*)?"
-        r"(?:in|at|on)\s*(?:the\s*)?(?:office|site)\b",
-        combined, re.I,
+        r"(?:"
+        r"(?:in|at|on)\s*(?:the\s*)?(?:office|site)\b"
+        r"|on[- ]?site\b"
+        r")",
+        workplace_text, re.I,
     )
     office_days = None
     if office_day_match:
@@ -183,7 +194,7 @@ def profile(title: str, description: str = "", employment: str = "",
             "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
         }.get(token)
     mandatory = office_days is not None or _found(
-        combined, r"\b(hybrid|on.site|onsite|office.based|office attendance|"
+        workplace_text, r"\b(hybrid|on.site|onsite|office.based|office attendance|"
         r"regular travel|travel required)\b"
     )
     if mandatory:
