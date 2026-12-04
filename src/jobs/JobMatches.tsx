@@ -23,7 +23,42 @@ type ScanResponse={
  total_saved?:number;total_dismissed?:number;
 };
 type Tab='new'|'saved'|'all';
-type Sort='overall'|'uk_first'|'cv'|'lifestyle'|'newest'|'company';
+type Sort='overall'|'uk_first'|'cv'|'lifestyle'|'closest'|'newest'|'company';
+type Coordinates={latitude:number;longitude:number};
+type PlaceResult=Coordinates&{name_1?:string;name_2?:string;local_type?:string};
+const SOURCE_FAMILIES=['Adzuna','Reed','Himalayas','Remotive','Jobicy','LinkedIn','Indeed','YunoJuno','Direct employer'];
+function sourceFamily(source:string){
+ const found=SOURCE_FAMILIES.find(name=>source.toLowerCase().includes(name.toLowerCase()));
+ return found||(/chatgpt/i.test(source)?'ChatGPT findings':source||'Unknown');
+}
+function normalizedPlace(location:string){
+ if(/remote|worldwide|anywhere|work from home|home-based|home based/i.test(location))return '';
+ return location.split(/[,;|]|\s+\/\s+|\s+or\s+/i)
+  .map(part=>part.trim())
+  .find(part=>part&&!/^(united kingdom|uk|great britain|england|scotland|wales|northern ireland|gb)$/i.test(part))||'';
+}
+async function geocodeLocation(value:string):Promise<Coordinates|null>{
+ const query=value.trim();if(!query)return null;
+ const postcode=/^(?:GIR\s?0AA|[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2})$/i.test(query);
+ const url=postcode
+  ?`https://api.postcodes.io/postcodes/${encodeURIComponent(query.replace(/\s+/g,''))}`
+  :`https://api.postcodes.io/places?q=${encodeURIComponent(query)}&limit=10`;
+ const response=await fetch(url,{cache:'force-cache'});
+ if(!response.ok)return null;
+ const payload=await response.json() as {result:PlaceResult|PlaceResult[]|null};
+ const rows=Array.isArray(payload.result)?payload.result:payload.result?[payload.result]:[];
+ const place=rows.find(item=>Number.isFinite(item.latitude)&&Number.isFinite(item.longitude)&&
+  /city|town|capital city|other settlement|suburban area/i.test(item.local_type||''))||
+  rows.find(item=>Number.isFinite(item.latitude)&&Number.isFinite(item.longitude));
+ return place?{latitude:place.latitude,longitude:place.longitude}:null;
+}
+function distanceMiles(a:Coordinates,b:Coordinates){
+ const radians=(degrees:number)=>degrees*Math.PI/180;
+ const lat1=radians(a.latitude),lat2=radians(b.latitude);
+ const dLat=lat2-lat1,dLon=radians(b.longitude-a.longitude);
+ const h=Math.sin(dLat/2)**2+Math.cos(lat1)*Math.cos(lat2)*Math.sin(dLon/2)**2;
+ return 3958.8*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h));
+}
 const empty:ScanResponse={matches:[],scan:null,history:[]};
 const dateLabel=(value:string|null|undefined)=>value?new Date(value).toLocaleString('en-GB',{
  day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'
@@ -42,8 +77,14 @@ export function JobMatches({csrf}:{csrf:string}){
  const [query,setQuery]=useState(''),[tab,setTab]=useState<Tab>('new');
  const [hours,setHours]=useState<'all'|'good'|'other'>('all');
  const [role,setRole]=useState('all'),[seniority,setSeniority]=useState('all');
- const [sort,setSort]=useState<Sort>('uk_first');
- const [source,setSource]=useState('all');
+ const [sort,setSort]=useState<Sort>('overall');
+ const [sources,setSources]=useState<string[]>([]);
+ const [city,setCity]=useState('all');
+ const [referenceLocation,setReferenceLocation]=useState('Burnley, United Kingdom');
+ const [referenceDraft,setReferenceDraft]=useState('Burnley, United Kingdom');
+ const [referenceCoordinates,setReferenceCoordinates]=useState<Coordinates|null>(null);
+ const [coordinatesByLocation,setCoordinatesByLocation]=useState<Record<string,Coordinates|null>>({});
+ const [locationStatus,setLocationStatus]=useState('');
  const [engagement,setEngagement]=useState('all');
  const [ukReview,setUkReview]=useState('all');
  const [pay,setPay]=useState('all');
@@ -68,7 +109,8 @@ export function JobMatches({csrf}:{csrf:string}){
  },[result.scan?.id,result.scan?.status]);
  const roles=useMemo(()=>Array.from(new Set(result.matches.flatMap(m=>m.role_tags||[]))).sort(),[result.matches]);
  const seniorities=useMemo(()=>Array.from(new Set(result.matches.map(m=>m.seniority||'Not stated'))).sort(),[result.matches]);
- const sources=useMemo(()=>Array.from(new Set(result.matches.map(m=>m.source||'Unknown'))).sort(),[result.matches]);
+ const sourceOptions=useMemo(()=>Array.from(new Set(result.matches.map(m=>sourceFamily(m.source||'Unknown'))).values()).sort(),[result.matches]);
+ const cities=useMemo(()=>Array.from(new Set(result.matches.map(m=>normalizedPlace(m.location||'')).filter(Boolean))).sort((a,b)=>a.localeCompare(b)),[result.matches]);
  const geographySummary=useMemo(()=>{
    const rows=result.matches.filter(m=>m.state!=='dismissed');
    return {
@@ -83,7 +125,10 @@ export function JobMatches({csrf}:{csrf:string}){
      if(tab!=='all'&&m.state!==tab)return false;
      if(role!=='all'&&!(m.role_tags||[]).includes(role))return false;
      if(seniority!=='all'&&(m.seniority||'Not stated')!==seniority)return false;
-     if(source!=='all'&&(m.source||'Unknown')!==source)return false;
+     if(sources.length&&!sources.includes(sourceFamily(m.source||'Unknown')))return false;
+     const jobCity=normalizedPlace(m.location||'');
+     if(city==='__remote__'&&jobCity)return false;
+     if(city!=='all'&&city!=='__remote__'&&jobCity.toLowerCase()!==city.toLowerCase())return false;
      if(engagement==='contractor'&&m.engagement_route!=='Independent contractor')return false;
      if(engagement==='employment'&&m.engagement_route!=='Employment indicated')return false;
      if(engagement==='other'&&['Independent contractor','Employment indicated'].includes(m.engagement_route||''))return false;
@@ -105,6 +150,17 @@ export function JobMatches({csrf}:{csrf:string}){
    return filtered.sort((a,b)=>{
      if(sort==='company')return a.company.localeCompare(b.company);
      if(sort==='newest')return b.first_seen.localeCompare(a.first_seen);
+     if(sort==='closest'&&referenceCoordinates){
+       const placeA=normalizedPlace(a.location),placeB=normalizedPlace(b.location);
+       const distanceA=placeA?coordinatesByLocation[placeA.toLowerCase()]:null;
+       const distanceB=placeB?coordinatesByLocation[placeB.toLowerCase()]:null;
+       const milesA=distanceA?distanceMiles(referenceCoordinates,distanceA):null;
+       const milesB=distanceB?distanceMiles(referenceCoordinates,distanceB):null;
+       if(milesA!==null&&milesB!==null&&Math.abs(milesA-milesB)>0.1)return milesA-milesB;
+       if(milesA!==null&&milesB===null)return -1;
+       if(milesA===null&&milesB!==null)return 1;
+       return (b.score||0)-(a.score||0)||b.first_seen.localeCompare(a.first_seen);
+     }
      if(sort==='uk_first'){
        const ranks:{[key:string]:number}={uk_listed:0,worldwide:1,unverified:2,restricted:3};
        const difference=(ranks[a.uk_group||'unverified']??2)-(ranks[b.uk_group||'unverified']??2);
@@ -114,7 +170,39 @@ export function JobMatches({csrf}:{csrf:string}){
      const get=(m:Match)=>sort==='cv'?m.cv_score??0:sort==='lifestyle'?m.lifestyle_score??0:m.score||0;
      return get(b)-get(a)||b.first_seen.localeCompare(a.first_seen);
    });
- },[result.matches,tab,hours,role,seniority,sort,query,source,engagement,ukReview,pay,minCV]);
+ },[result.matches,tab,hours,role,seniority,sort,query,sources,engagement,ukReview,pay,minCV,referenceCoordinates,coordinatesByLocation]);
+ useEffect(()=>{
+   if(sort!=='closest')return;
+   let active=true;
+   setLocationStatus('Resolving Burnley and job locations…');
+   void (async()=>{
+     let anchor=referenceCoordinates;
+     if(!anchor){
+       anchor=await geocodeLocation(normalizedPlace(referenceLocation)||referenceLocation);
+       if(!active)return;
+       setReferenceCoordinates(anchor);
+       if(!anchor){setLocationStatus('Could not find that reference location. Check the town or postcode and try again.');return;}
+     }
+     const unique=Array.from(new Set(result.matches.map(m=>normalizedPlace(m.location||''))
+       .filter(Boolean).map(place=>[place.toLowerCase(),place] as const)));
+     const missing=unique.filter(([key])=>!(key in coordinatesByLocation));
+     for(let index=0;index<missing.length;index+=4){
+       const batch=await Promise.all(missing.slice(index,index+4).map(async([key,place])=>{
+         try{return [key,await geocodeLocation(place)] as const;}catch{return [key,null] as const;}
+       }));
+       if(!active)return;
+       setCoordinatesByLocation(current=>({...current,...Object.fromEntries(batch)}));
+     }
+     if(active)setLocationStatus('Sorted by estimated distance from '+referenceLocation+'. Remote or unlocated listings follow mapped locations.');
+   })();
+   return()=>{active=false;};
+ },[sort,result.matches,referenceLocation,referenceCoordinates]);
+ function distanceLabel(location:string){
+   const place=normalizedPlace(location);
+   const coordinates=place?coordinatesByLocation[place.toLowerCase()]:null;
+   if(!referenceCoordinates||!coordinates)return '';
+   return ` · about ${Math.round(distanceMiles(referenceCoordinates,coordinates))} mi away`;
+ }
  async function action(key:string,name:'save'|'dismiss'){
    setBusy(key);setMessage('');setError('');
    try{
@@ -164,6 +252,7 @@ export function JobMatches({csrf}:{csrf:string}){
  const status=latest?.status==='success'?'Healthy':latest?.status==='partial'?'Partial results':
   latest?.status==='failed'?'Failed':latest?.status==='running'?'Running':'Not yet scanned';
  const strong=result.matches.filter(m=>m.state==='new'&&(m.score||0)>=75).length;
+ const sortLabel=sort==='uk_first'?'UK-listed priority':sort==='cv'?'CV match':sort==='lifestyle'?'working arrangements':sort==='newest'?'recently discovered':'company name';
  return <section className="matches-screen">
   <div className="matches-head">
    <div><h2>Job matches</h2><p>A broader opportunity board, ranked against your CV and preferred working arrangements. All scores are estimates, not verified suitability.</p></div>
@@ -240,12 +329,20 @@ export function JobMatches({csrf}:{csrf:string}){
      </button>)}
     </div>
     <label>Sort by<select value={sort} onChange={e=>setSort(e.target.value as Sort)}>
+      <option value="overall">Match score — best first</option>
+      <option value="closest">Closest to reference location</option>
       <option value="uk_first">UK-listed roles first</option>
-      <option value="overall">Best overall match (adjusted)</option>
       <option value="cv">Strongest CV match</option>
       <option value="lifestyle">Best working arrangements</option>
       <option value="newest">Recently discovered</option>
       <option value="company">Company A–Z</option>
+    </select></label>
+    <label>Closest to<input type="text" value={referenceDraft} onChange={e=>setReferenceDraft(e.target.value)} onBlur={()=>{
+      const next=referenceDraft.trim();if(next&&next!==referenceLocation){setReferenceLocation(next);setReferenceCoordinates(null);}
+    }} onKeyDown={e=>{if(e.key==='Enter'){const next=referenceDraft.trim();if(next){setReferenceLocation(next);setReferenceCoordinates(null);}}}} placeholder="Town, city or UK postcode"/></label>
+    <label>City<select value={city} onChange={e=>setCity(e.target.value)}>
+      <option value="all">All cities and locations</option>{cities.map(value=><option value={value} key={value}>{value}</option>)}
+      <option value="__remote__">Remote / location not stated</option>
     </select></label>
     <label>Role focus<select value={role} onChange={e=>setRole(e.target.value)}>
       <option value="all">All role types</option>{roles.map(x=><option value={x} key={x}>{x}</option>)}
@@ -256,9 +353,10 @@ export function JobMatches({csrf}:{csrf:string}){
     <label>Hours<select value={hours} onChange={e=>setHours(e.target.value as typeof hours)}>
       <option value="all">Any hours</option><option value="good">Part-time / flexible</option><option value="other">Other / not stated</option>
     </select></label>
-    <label>Source<select value={source} onChange={e=>setSource(e.target.value)}>
-      <option value="all">All sources</option>{sources.map(s=><option key={s} value={s}>{s}</option>)}
-    </select></label>
+    <fieldset className="matches-source-filter"><legend>Listing source</legend>
+      <label><input type="checkbox" checked={sources.length===0} onChange={()=>setSources([])}/>All sources</label>
+      {sourceOptions.map(name=><label key={name}><input type="checkbox" checked={sources.includes(name)} onChange={e=>setSources(current=>e.target.checked?[...current,name]:current.filter(sourceName=>sourceName!==name))}/>{name}</label>)}
+    </fieldset>
     <label>Work arrangement<select value={engagement} onChange={e=>setEngagement(e.target.value)}>
       <option value="all">Employment & contracts</option><option value="employment">Employment indicated</option>
       <option value="contractor">Contractor / freelance</option><option value="other">Type unconfirmed</option>
@@ -278,8 +376,8 @@ export function JobMatches({csrf}:{csrf:string}){
     </select></label>
     <label>Search<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Company, skill, title…"/></label>
     <button type="button" className="matches-reset-filters" onClick={()=>{
-      setTab('new');setHours('all');setRole('all');setSeniority('all');setSort('uk_first');
-      setSource('all');setEngagement('all');setUkReview('all');setPay('all');setMinCV('0');setQuery('');
+      setTab('new');setHours('all');setRole('all');setSeniority('all');setSort('overall');
+      setSources([]);setCity('all');setEngagement('all');setUkReview('all');setPay('all');setMinCV('0');setQuery('');
     }}>Reset filters</button>
   </div>
   <div className="matches-geography-summary" aria-label="Location scope of discovered matches">
@@ -291,15 +389,16 @@ export function JobMatches({csrf}:{csrf:string}){
     <small>Eligibility is not the same as the employer being based in the UK.</small>
   </div>
   <div className="matches-results-heading"><strong>{matches.length} opportunities</strong>
-    <span>Default sorting now puts UK-listed jobs first. Worldwide and unclear roles remain available under the other sort and location options.</span>
+    <span>{sort==='closest'?'Closest locations first; distances are straight-line estimates. Remote or unlocated jobs remain below mapped locations.':sort==='overall'?'Sorted by overall match score, highest first.':'Sorted by '+sortLabel+'.'}</span>
   </div>
+  {locationStatus&&sort==='closest'&&<p className="matches-location-status" role="status">{locationStatus} Location lookups use Postcodes.io; your reference location stays in this browser and is sent only when you choose location sorting.</p>}
   {loading?<p className="jobs-empty">Loading matches…</p>:matches.length===0?<div className="jobs-empty">
     <h3>No matching vacancies</h3><p>Try another filter or run a fresh scan. The board will not invent jobs when sources return none.</p>
   </div>:<div className="matches-list">{matches.map(m=><article key={m.key} className="matches-card">
    <div className="matches-card-details">
      <div className="matches-tags">
        <Score label="Overall" value={m.score||0}/><Score label="CV" value={m.cv_score??0} secondary/><Score label="Working fit" value={m.lifestyle_score??0} secondary/>
-       {m.hours&&<span>{m.hours}</span>}{m.location&&<span>{m.location}</span>}
+       {m.hours&&<span>{m.hours}</span>}{m.location&&<span>{m.location}{sort==='closest'?distanceLabel(m.location):''}</span>}
      </div>
      <small className="matches-company">{m.company}</small>
      <h3>{m.title}</h3>
