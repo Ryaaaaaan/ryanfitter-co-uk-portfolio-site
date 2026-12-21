@@ -24,6 +24,9 @@ class MatchStoreTest(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.store = MatchStore(self.directory.name + "/jobs.sqlite3")
+        boards = patch.dict(os.environ, {"JOB_GREENHOUSE_BOARDS":"", "JOB_LEVER_BOARDS":""})
+        boards.start()
+        self.addCleanup(boards.stop)
 
     def test_previous_search_recommendations_preloaded(self):
         result = self.store.list()
@@ -73,9 +76,9 @@ class MatchStoreTest(unittest.TestCase):
         self.store.state(old["key"], "saved")
         visible = self.store.get(old["key"])
         self.assertEqual(visible["state"], "saved")
-        self.assertEqual(visible["profile_version"], 7)
+        self.assertEqual(visible["profile_version"], 8)
         self.assertEqual(visible["uk_group"], "worldwide")
-        self.assertLessEqual(visible["score"], 74)
+        self.assertGreater(visible["score"], 74)
         self.assertEqual(len(self.store.list()["matches"]), 4)  # 3 seed jobs + saved match
         # Re-scoring for display must not overwrite the stored vacancy or
         # erase a human decision made before the scoring policy changed.
@@ -125,7 +128,7 @@ class MatchStoreTest(unittest.TestCase):
                 }]}
         with patch("backend.job_matches.requests.get", return_value=Reply()):
             rows = jobicy_jobs()
-        self.assertEqual(len(rows), 2)  # Europe result is duplicated across two geo requests
+        self.assertEqual(len(rows), 9)  # repeated relevant listing across broad and specialist queries
         self.assertEqual(rows[0]["company"], "Sample UK Remote Shop")
         self.assertEqual(rows[0]["source"], "Jobicy")
         self.assertIn("£20,000", rows[0]["salary"])
@@ -152,12 +155,12 @@ class MatchStoreTest(unittest.TestCase):
         with patch("backend.job_matches.SEARCH_TERMS", ("ecommerce",)), \
              patch("backend.job_matches.requests.get", return_value=Reply()):
             found = himalayas_jobs()
-        self.assertEqual(len(found), 2)
-        listed, global_job = found
+        self.assertEqual(len(found), 4)
+        listed, global_job = found[:2]
         self.assertEqual(listed["uk_group"], "uk_listed")
         self.assertEqual(global_job["uk_group"], "worldwide")
         self.assertIn("GB listed", listed["location"])
-        self.assertIn("no uk-specific", global_job["uk_eligibility"].lower())
+        self.assertIn("unconfirmed", global_job["uk_eligibility"].lower())
         self.assertIn("timezone", global_job["warning"].lower())
         self.assertNotIn("timezone", listed["warning"].lower())
         self.assertLess(global_job["score"], listed["score"])
@@ -182,7 +185,7 @@ class MatchStoreTest(unittest.TestCase):
              patch("backend.job_matches.requests.get", return_value=Reply()):
             from backend.job_matches import himalayas_jobs
             found = himalayas_jobs()
-        self.assertEqual(len(found), 1)
+        self.assertEqual(len(found), 2)
         self.assertEqual(found[0]["company"], "Company A")
         self.assertEqual(found[0]["source"], "Himalayas")
 

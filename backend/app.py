@@ -380,9 +380,12 @@ def create_app() -> Flask:
         def worker():
             try:
                 scan_matches(matches, run_id=run_id)
-            except Exception:
-                LOG.exception("Private job scan crashed")
-                # The database lock is released; a stale run is failed on next scan.
+            except Exception as error:
+                LOG.error("Private job scan failed: %s", type(error).__name__)
+                try:
+                    matches.finish(run_id, [], ["Unexpected scan failure"], 0)
+                except Exception:
+                    LOG.error("Could not record private job scan failure")
         Thread(target=worker, daemon=True, name="ryanfitter-job-scan").start()
         return jsonify({"status": "running", "run_id": run_id}), 202
 
