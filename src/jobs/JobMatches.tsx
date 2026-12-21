@@ -6,13 +6,16 @@ type Match={
  hours:string;employment_type:string;location:string;salary:string;score:number;
  reason:string;warning:string;confidence:string;posted:string;state:string;
  first_seen:string;last_seen:string;role_tags?:string[];seniority?:string;
- cv_score?:number;lifestyle_score?:number;fit_evidence?:string[];
+ cv_score?:number;lifestyle_score?:number;evidence_score?:number;fit_evidence?:string[];
+ positive_factors?:string[];mismatches?:string[];unknowns?:string[];role_family?:string;
+ remote_group?:string;hours_min?:number|null;hours_max?:number|null;sources?:string[];expired?:boolean;
  remote_status?:string;hours_fit?:string;support_signals?:string[];score_basis?:string;
  engagement_route?:string;uk_eligibility?:string;cross_border_review?:boolean;uk_restricted?:boolean;
  uk_group?:'uk_listed'|'worldwide'|'unverified'|'restricted';
  geography_adjustment?:number;source_adjustment?:number;
 };
-type SourceHealth={name:string;status:string;matched:number;detail?:string};
+type SourceHealth={name:string;status:string;matched:number;detail?:string;raw?:number;evaluated?:number;rejected?:number;
+ rejection_reasons?:Record<string,number>;duplicates?:number;added?:number;updated?:number;verification?:number;highest?:number|null;average?:number|null;requests?:number|null};
 type Scan={
  id:number;started:string;finished:string|null;status:string;
  added:number;reviewed:number;existing?:number;saved_seen?:number;
@@ -20,16 +23,32 @@ type Scan={
 };
 type ScanResponse={
  matches:Match[];scan:Scan|null;history?:Scan[];
- total_saved?:number;total_dismissed?:number;
+ total_saved?:number;total_dismissed?:number;total_retained?:number;
 };
 type Tab='new'|'saved'|'all';
-type Sort='overall'|'uk_first'|'cv'|'lifestyle'|'closest'|'newest'|'company';
+type Sort='overall'|'uk_first'|'cv'|'lifestyle'|'evidence'|'closest'|'newest'|'company';
 type Coordinates={latitude:number;longitude:number};
 type PlaceResult=Coordinates&{name_1?:string;name_2?:string;local_type?:string};
 const SOURCE_FAMILIES=['Adzuna','Reed','Himalayas','Remotive','Jobicy','LinkedIn','Indeed','YunoJuno','Direct employer'];
 function sourceFamily(source:string){
  const found=SOURCE_FAMILIES.find(name=>source.toLowerCase().includes(name.toLowerCase()));
  return found||(/chatgpt/i.test(source)?'ChatGPT findings':source||'Unknown');
+}
+function matchSources(match:Match){
+ return [...new Set((match.sources?.length?match.sources:[match.source]).map(sourceFamily))];
+}
+function matchesHours(match:Match, filter:string){
+ if(filter==='all')return true;
+ const low=match.hours_min,high=match.hours_max;
+ if(filter==='unknown')return low==null||high==null;
+ if(filter==='fulltime')return (low!=null&&low>35)||(low==null&&/full.time/i.test(match.employment_type+' '+match.hours_fit));
+ if(low==null||high==null)return false;
+ const bands:Record<string,[number,number]>={ideal:[15,20],attractive:[10,14],suitable:[21,30],lower:[31,35]};
+ const band=bands[filter];
+ return Boolean(band&&low<=band[1]&&high>=band[0]);
+}
+function scoreBand(score:number){
+ return score>=90?'Exceptional':score>=80?'Strong':score>=70?'Promising':score>=60?'Compromises':'Weaker fit';
 }
 function normalizedPlace(location:string){
  return location.split(/[,;|]|\s+\/\s+|\s+or\s+/i)
@@ -67,15 +86,15 @@ const shortLabel=(value:string|null|undefined)=>value?new Date(value).toLocaleDa
  day:'numeric',month:'short'
 }):'Unknown';
 
-function Score({label,value,secondary=false}:{label:string;value:number;secondary?:boolean}){
- return <span className={'matches-score-chip'+(secondary?' matches-score-secondary':'')}>{label}: <strong>{value}/100</strong></span>;
+function Score({label,value,secondary=false}:{label:string;value:number|undefined;secondary?:boolean}){
+ return <span className={'matches-score-chip'+(secondary?' matches-score-secondary':'')}>{label}: <strong>{value===undefined?"—":value+"/100"}</strong></span>;
 }
 export function JobMatches({csrf}:{csrf:string}){
  const [result,setResult]=useState<ScanResponse>(empty);
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState('');
  const [error,setError]=useState(''),[message,setMessage]=useState('');
  const [query,setQuery]=useState(''),[tab,setTab]=useState<Tab>('new');
- const [hours,setHours]=useState<'all'|'good'|'other'>('all');
+ const [hours,setHours]=useState('all');
  const [role,setRole]=useState('all'),[seniority,setSeniority]=useState('all');
  const [sort,setSort]=useState<Sort>('overall');
  const [sources,setSources]=useState<string[]>([]);
@@ -89,6 +108,9 @@ export function JobMatches({csrf}:{csrf:string}){
  const [ukReview,setUkReview]=useState('all');
  const [pay,setPay]=useState('all');
  const [minCV,setMinCV]=useState('0');
+ const [minOverall,setMinOverall]=useState('0'),[minEvidence,setMinEvidence]=useState('0');
+ const [remote,setRemote]=useState('all');
+ const [visibleLimit,setVisibleLimit]=useState(60);
  const [healthOpen,setHealthOpen]=useState(false);
  const [importOpen,setImportOpen]=useState(false),[importText,setImportText]=useState('');
  async function load(silent=false){
@@ -107,9 +129,9 @@ export function JobMatches({csrf}:{csrf:string}){
    const timer=window.setInterval(()=>{void load(true);},5000);
    return()=>window.clearInterval(timer);
  },[result.scan?.id,result.scan?.status]);
- const roles=useMemo(()=>Array.from(new Set(result.matches.flatMap(m=>m.role_tags||[]))).sort(),[result.matches]);
+ const roles=useMemo(()=>Array.from(new Set(result.matches.flatMap(m=>[...(m.role_tags||[]),...(m.role_family?[m.role_family]:[])]))).sort(),[result.matches]);
  const seniorities=useMemo(()=>Array.from(new Set(result.matches.map(m=>m.seniority||'Not stated'))).sort(),[result.matches]);
- const sourceOptions=useMemo(()=>Array.from(new Set(result.matches.map(m=>sourceFamily(m.source||'Unknown'))).values()).sort(),[result.matches]);
+ const sourceOptions=useMemo(()=>Array.from(new Set(result.matches.flatMap(matchSources)).values()).sort(),[result.matches]);
  const cities=useMemo(()=>Array.from(new Set(result.matches.map(m=>normalizedPlace(m.location||'')).filter(Boolean))).sort((a,b)=>a.localeCompare(b)),[result.matches]);
  const geographySummary=useMemo(()=>{
    const rows=result.matches.filter(m=>m.state!=='dismissed');
@@ -123,15 +145,16 @@ export function JobMatches({csrf}:{csrf:string}){
  const matches=useMemo(()=>{
    const filtered=result.matches.filter(m=>{
      if(tab!=='all'&&m.state!==tab)return false;
-     if(role!=='all'&&!(m.role_tags||[]).includes(role))return false;
+     if(role!=='all'&&m.role_family!==role&&!(m.role_tags||[]).includes(role))return false;
      if(seniority!=='all'&&(m.seniority||'Not stated')!==seniority)return false;
-     if(sources.length&&!sources.includes(sourceFamily(m.source||'Unknown')))return false;
+     if(sources.length&&!matchSources(m).some(source=>sources.includes(source)))return false;
      const jobCity=normalizedPlace(m.location||'');
      if(city==='__remote__'&&jobCity)return false;
      if(city!=='all'&&city!=='__remote__'&&jobCity.toLowerCase()!==city.toLowerCase())return false;
      if(engagement==='contractor'&&m.engagement_route!=='Independent contractor')return false;
      if(engagement==='employment'&&m.engagement_route!=='Employment indicated')return false;
-     if(engagement==='other'&&['Independent contractor','Employment indicated'].includes(m.engagement_route||''))return false;
+     if(engagement==='fixed'&&m.engagement_route!=='Fixed-term / contract')return false;
+     if(engagement==='other'&&['Independent contractor','Employment indicated','Fixed-term / contract'].includes(m.engagement_route||''))return false;
      if(ukReview==='uk'&&m.uk_group!=='uk_listed')return false;
      if(ukReview==='worldwide'&&m.uk_group!=='worldwide')return false;
      if(ukReview==='unclear'&&m.uk_group!=='unverified')return false;
@@ -139,12 +162,16 @@ export function JobMatches({csrf}:{csrf:string}){
      if(pay==='stated'&&!m.salary)return false;
      if(pay==='unstated'&&m.salary)return false;
      if((m.cv_score||0)<Number(minCV))return false;
-     const hoursText=(m.hours+' '+m.employment_type+' '+(m.hours_fit||'')).toLowerCase();
-     const flexible=/part.time|freelance|10–|15–|20–|25–|30\s*hour|hours within 30|hours range crosses 30|contract/i.test(hoursText);
-     if(hours==='good'&&!flexible)return false;
-     if(hours==='other'&&flexible)return false;
+     if((m.score||0)<Number(minOverall))return false;
+     if(Number(minEvidence)>0&&(m.evidence_score??-1)<Number(minEvidence))return false;
+     if(!matchesHours(m,hours))return false;
+     const pattern=m.remote_group||'unknown';
+     if(remote==='remote'&&!['remote','remote_first','optional'].includes(pattern))return false;
+     if(remote==='hybrid'&&!['hybrid','occasional'].includes(pattern))return false;
+     if(remote==='unknown'&&!['unknown','contradictory','remote_labelled'].includes(pattern))return false;
+     if(remote==='office'&&pattern!=='office')return false;
      const haystack=[m.company,m.title,m.reason,m.source,m.location,m.employment_type,
-       m.seniority||'',...(m.role_tags||[])].join(' ').toLowerCase();
+       m.seniority||'',...(m.role_tags||[]),...(m.fit_evidence||[])].join(' ').toLowerCase();
      return haystack.includes(query.trim().toLowerCase());
    });
    return filtered.sort((a,b)=>{
@@ -167,10 +194,11 @@ export function JobMatches({csrf}:{csrf:string}){
        if(difference)return difference;
        return (b.score||0)-(a.score||0)||b.first_seen.localeCompare(a.first_seen);
      }
-     const get=(m:Match)=>sort==='cv'?m.cv_score??0:sort==='lifestyle'?m.lifestyle_score??0:m.score||0;
+     const get=(m:Match)=>sort==='cv'?m.cv_score??0:sort==='lifestyle'?m.lifestyle_score??0:sort==='evidence'?m.evidence_score??-1:m.score||0;
      return get(b)-get(a)||b.first_seen.localeCompare(a.first_seen);
    });
- },[result.matches,tab,hours,role,seniority,sort,query,sources,engagement,ukReview,pay,minCV,referenceCoordinates,coordinatesByLocation]);
+ },[result.matches,tab,hours,role,seniority,sort,query,sources,city,engagement,ukReview,pay,minCV,minOverall,minEvidence,remote,referenceCoordinates,coordinatesByLocation]);
+ useEffect(()=>{setVisibleLimit(60);},[tab,hours,role,seniority,sort,query,sources,city,engagement,ukReview,pay,minCV,minOverall,minEvidence,remote]);
  useEffect(()=>{
    if(sort!=='closest')return;
    let active=true;
@@ -249,9 +277,10 @@ export function JobMatches({csrf}:{csrf:string}){
  const saved=result.matches.filter(m=>m.state==='saved').length;
  const latest=result.scan;
  const errors=(latest?.sources||[]).filter(s=>s.status==='failed');
- const status=latest?.status==='success'?'Healthy':latest?.status==='partial'?'Partial results':
+ const status=latest?.status==='success'?'Completed':latest?.status==='partial'?'Partial results':
   latest?.status==='failed'?'Failed':latest?.status==='running'?'Running':'Not yet scanned';
- const strong=result.matches.filter(m=>m.state==='new'&&(m.score||0)>=75).length;
+ const strong=result.matches.filter(m=>m.state==='new'&&(m.score||0)>=80).length;
+ const bandCounts=['Exceptional','Strong','Promising','Compromises','Weaker fit'].map(band=>[band,result.matches.filter(m=>scoreBand(m.score)===band).length] as const);
  const sortLabel=sort==='uk_first'?'UK-listed priority':sort==='cv'?'CV match':sort==='lifestyle'?'working arrangements':sort==='newest'?'recently discovered':'company name';
  return <section className="matches-screen">
   <div className="matches-head">
@@ -262,7 +291,7 @@ export function JobMatches({csrf}:{csrf:string}){
   </div>
   <div className="matches-summary">
     <div><small>TO REVIEW</small><strong>{newest}</strong></div>
-    <div><small>STRONG OVERALL (75+)</small><strong>{strong}</strong></div>
+    <div><small>STRONG / EXCEPTIONAL (80+)</small><strong>{strong}</strong></div>
     <div><small>LAST SCAN</small><strong className="matches-scan-time">{dateLabel(latest?.finished||latest?.started)}</strong></div>
     <div><small>SCAN HEALTH</small><strong className="matches-scan-time">{status}</strong></div>
   </div>
@@ -275,7 +304,7 @@ export function JobMatches({csrf}:{csrf:string}){
    </div>
    <div>{latest?<>Most recent: <strong>{latest.status}</strong> · {latest.reviewed} distinct matches · {latest.added} new · {latest.existing??'—'} already known · {latest.saved_seen??'—'} already saved</>:'No feed scan recorded yet.'}</div>
    {latest?.details&&<div className="matches-scan-error">Source issues: {latest.details}</div>}
-   <p>Feed scans use Himalayas, Remotive, Jobicy and any configured Reed or Adzuna APIs. ChatGPT search findings from LinkedIn, Indeed and other public sources can be imported below; importing does not rescan those sites.</p>
+   <p>Feed scans use Himalayas, Remotive, Jobicy Reed/Adzuna when configured, and selected first-party career feeds. ChatGPT search findings from LinkedIn, Indeed and other public sources can be imported below; importing does not rescan those sites.</p>
   </div>
   {importOpen&&<section className="matches-health-panel matches-import-panel" aria-label="Import external job findings">
     <div className="matches-health-heading"><h3>Import job findings</h3>
@@ -284,12 +313,12 @@ export function JobMatches({csrf}:{csrf:string}){
       placeholder={'{\n  "jobs": [\n    {\n      "title": "Digital Merchandiser",\n      "company": "Example Ltd",\n      "apply_url": "https://example.com/jobs/123",\n      "source": "LinkedIn",\n      "location": "UK remote",\n      "hours": "15–20 hours/week",\n      "summary": "Short factual summary",\n      "reason": "Relevant ecommerce merchandising experience",\n      "warning": "Confirm hours and remote terms"\n    }\n  ]\n}'} />
     </label>
     <div className="matches-import-actions">
-      <small>Up to 25 jobs per import. Use current HTTPS listing URLs. No full job descriptions or CV text.</small>
+      <small>Up to 25 jobs per import. Use current HTTPS listing URLs and factual employer listing descriptions or summaries.</small>
       <button type="button" className="matches-primary" disabled={!importText.trim()||busy!==''} onClick={()=>void importFindings()}>{busy==='import'?'Importing…':'Add findings to board'}</button>
     </div>
   </section>}
   {healthOpen&&<section className="matches-health-panel" aria-label="Scan health and history">
-    <div className="matches-health-heading"><h3>Scan health</h3><p>Per-source checks and previous runs. Counts are deduplicated matches, not raw vacancies crawled.</p></div>
+    <div className="matches-health-heading"><h3>Scan health</h3><p>Per-source checks and previous runs. Raw feed coverage, eligibility decisions, duplicates and retained matches. Older scans may lack these metrics.</p></div>
     <div className="matches-health-stats">
       <div><small>Matches this run</small><strong>{latest?.reviewed??'—'}</strong></div>
       <div><small>New this run</small><strong>{latest?.added??'—'}</strong></div>
@@ -308,7 +337,9 @@ export function JobMatches({csrf}:{csrf:string}){
         {name:'Adzuna',status:'requires API credentials',matched:0}
       ]).map(s=><div key={s.name} className="matches-health-source">
         <strong>{s.name}</strong><span className={'matches-health-status '+s.status}>{s.status.replace(/_/g,' ')}</span>
-        <span>{s.status==='success'?s.matched+' matching results':'—'}</span>
+        <span>{s.matched} matching results</span>
+        {s.raw!==undefined&&<small>Received {s.raw} · evaluated {s.evaluated} · rejected {s.rejected} · duplicates {s.duplicates} · new {s.added} · updated {s.updated} · verify {s.verification} · highest {s.highest??'—'} · average {s.average??'—'}</small>}
+        {s.rejection_reasons&&Object.entries(s.rejection_reasons).length>0&&<small>{Object.entries(s.rejection_reasons).map(([reason,count])=>reason+' ('+count+')').join(' · ')}</small>}
         {s.detail&&<small>{s.detail}</small>}
       </div>)}
     </div>
@@ -333,7 +364,7 @@ export function JobMatches({csrf}:{csrf:string}){
       <option value="closest">Closest to reference location</option>
       <option value="uk_first">UK-listed roles first</option>
       <option value="cv">Strongest CV match</option>
-      <option value="lifestyle">Best working arrangements</option>
+      <option value="lifestyle">Best working arrangements</option><option value="evidence">Best supported evidence</option>
       <option value="newest">Recently discovered</option>
       <option value="company">Company A–Z</option>
     </select></label>
@@ -350,16 +381,22 @@ export function JobMatches({csrf}:{csrf:string}){
     <label>Seniority<select value={seniority} onChange={e=>setSeniority(e.target.value)}>
       <option value="all">All levels</option>{seniorities.map(x=><option key={x} value={x}>{x}</option>)}
     </select></label>
-    <label>Hours<select value={hours} onChange={e=>setHours(e.target.value as typeof hours)}>
-      <option value="all">Any hours</option><option value="good">Part-time / flexible</option><option value="other">Other / not stated</option>
+    <label>Hours<select value={hours} onChange={e=>setHours(e.target.value)}>
+      <option value="all">Any hours</option><option value="ideal">Includes 15–20 hours</option><option value="attractive">Includes 10–14 hours</option>
+      <option value="suitable">Includes 21–30 hours</option><option value="lower">Includes 31–35 hours</option>
+      <option value="fulltime">Full-time / over 35 hours</option><option value="unknown">Hours unconfirmed</option>
     </select></label>
     <fieldset className="matches-source-filter"><legend>Listing source</legend>
       <label><input type="checkbox" checked={sources.length===0} onChange={()=>setSources([])}/>All sources</label>
       {sourceOptions.map(name=><label key={name}><input type="checkbox" checked={sources.includes(name)} onChange={e=>setSources(current=>e.target.checked?[...current,name]:current.filter(sourceName=>sourceName!==name))}/>{name}</label>)}
     </fieldset>
+    <label>Remote arrangement<select value={remote} onChange={e=>setRemote(e.target.value)}>
+      <option value="all">Any workplace</option><option value="remote">Fully remote / remote-first / optional office</option>
+      <option value="unknown">Remote status requires verification</option><option value="hybrid">Hybrid / occasional attendance</option><option value="office">Office-based</option>
+    </select></label>
     <label>Work arrangement<select value={engagement} onChange={e=>setEngagement(e.target.value)}>
       <option value="all">Employment & contracts</option><option value="employment">Employment indicated</option>
-      <option value="contractor">Contractor / freelance</option><option value="other">Type unconfirmed</option>
+      <option value="contractor">Contractor / freelance</option><option value="fixed">Fixed-term / contract</option><option value="other">Type unconfirmed</option>
     </select></label>
     <label>UK eligibility<select value={ukReview} onChange={e=>setUkReview(e.target.value)}>
       <option value="all">All locations</option><option value="uk">UK-listed eligible</option>
@@ -374,10 +411,16 @@ export function JobMatches({csrf}:{csrf:string}){
       <option value="0">All CV scores</option><option value="60">60+</option>
       <option value="75">75+</option><option value="85">85+</option>
     </select></label>
+    <label>Min. opportunity score<select value={minOverall} onChange={e=>setMinOverall(e.target.value)}>
+      <option value="0">All opportunity scores</option>{[60,70,80,90].map(n=><option key={n} value={n}>{n}+</option>)}
+    </select></label>
+    <label>Min. evidence confidence<select value={minEvidence} onChange={e=>setMinEvidence(e.target.value)}>
+      <option value="0">All evidence levels</option>{[40,60,80,90].map(n=><option key={n} value={n}>{n}+</option>)}
+    </select></label>
     <label>Search<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Company, skill, title…"/></label>
     <button type="button" className="matches-reset-filters" onClick={()=>{
       setTab('new');setHours('all');setRole('all');setSeniority('all');setSort('overall');
-      setSources([]);setCity('all');setEngagement('all');setUkReview('all');setPay('all');setMinCV('0');setQuery('');
+      setSources([]);setCity('all');setEngagement('all');setUkReview('all');setPay('all');setMinCV('0');setMinOverall('0');setMinEvidence('0');setRemote('all');setQuery('');
     }}>Reset filters</button>
   </div>
   <div className="matches-geography-summary" aria-label="Location scope of discovered matches">
@@ -385,7 +428,11 @@ export function JobMatches({csrf}:{csrf:string}){
     <span>UK-listed: <b>{geographySummary.uk}</b></span>
     <span>Worldwide: <b>{geographySummary.worldwide}</b></span>
     <span>Unverified UK scope: <b>{geographySummary.unclear}</b></span>
-    <span>Himalayas results: <b>{geographySummary.himalayas}</b></span>
+    <span>Restricted: <b>{result.matches.filter(m=>m.uk_group==='restricted').length}</b></span>
+    <span>Remote / remote-first / optional: <b>{result.matches.filter(m=>['remote','remote_first','optional'].includes(m.remote_group||'')).length}</b></span>
+    <span>Hybrid / occasional: <b>{result.matches.filter(m=>['hybrid','occasional'].includes(m.remote_group||'')).length}</b></span>
+    <span>Workplace unclear: <b>{result.matches.filter(m=>['unknown','remote_labelled','contradictory'].includes(m.remote_group||'unknown')).length}</b></span>
+    {bandCounts.map(([band,count])=><span key={band}>{band}: <b>{count}</b></span>)}
     <small>Eligibility is not the same as the employer being based in the UK.</small>
   </div>
   <div className="matches-results-heading"><strong>{matches.length} opportunities</strong>
@@ -394,16 +441,20 @@ export function JobMatches({csrf}:{csrf:string}){
   {locationStatus&&sort==='closest'&&<p className="matches-location-status" role="status">{locationStatus} Location lookups use Postcodes.io; your reference location stays in this browser and is sent only when you choose location sorting.</p>}
   {loading?<p className="jobs-empty">Loading matches…</p>:matches.length===0?<div className="jobs-empty">
     <h3>No matching vacancies</h3><p>Try another filter or run a fresh scan. The board will not invent jobs when sources return none.</p>
-  </div>:<div className="matches-list">{matches.map(m=><article key={m.key} className="matches-card">
+  </div>:<div className="matches-list">{matches.slice(0,visibleLimit).map(m=><article key={m.key} className="matches-card">
    <div className="matches-card-details">
      <div className="matches-tags">
-       <Score label="Overall" value={m.score||0}/><Score label="CV" value={m.cv_score??0} secondary/><Score label="Working fit" value={m.lifestyle_score??0} secondary/>
+       <Score label="Overall" value={m.score||0}/><Score label="CV" value={m.cv_score} secondary/><Score label="Working fit" value={m.lifestyle_score} secondary/><Score label="Evidence" value={m.evidence_score} secondary/><span>{scoreBand(m.score)}</span>
        {m.hours&&<span>{m.hours}</span>}{m.location&&<span>{m.location}{sort==='closest'?distanceLabel(m.location):''}</span>}
      </div>
      <small className="matches-company">{m.company}</small>
      <h3>{m.title}</h3>
      <div className="matches-role-tags">{(m.role_tags||[]).map(t=><span key={t}>{t}</span>)}<span className="matches-seniority">{m.seniority||'Seniority not stated'}</span></div>
      <p className="matches-reason">{m.reason}</p>
+     {m.expired&&<p className="matches-warning">Listing expiry indicated. Saved for reference.</p>}
+     {(m.positive_factors?.length||m.mismatches?.length||m.unknowns?.length)?<div className="matches-evidence-grid">
+       {[["Matching factors",m.positive_factors],["Confirmed compromises / evidence gaps",m.mismatches],["Requires verification",m.unknowns]].map(([heading,items])=>Array.isArray(items)&&items.length>0?<div key={String(heading)}><strong>{heading}</strong><ul>{items.map((item,i)=><li key={i}>{item}</li>)}</ul></div>:null)}
+     </div>:null}
      <div className="matches-fit-details">
        <span><strong>Work pattern:</strong> {m.remote_status||'Unconfirmed'}</span>
        <span><strong>Hours:</strong> {m.hours_fit||'Not specified'}</span>
@@ -428,7 +479,7 @@ export function JobMatches({csrf}:{csrf:string}){
        <strong>Location restriction may apply.</strong> Check the employer's eligibility requirements before applying.
      </div>}
      <div className="matches-warning">Check before applying: {m.warning}</div>
-     <div className="matches-meta">{m.salary&&<span>{m.salary}</span>}<span>{m.source}</span>{m.posted&&<span>Published {shortLabel(m.posted)}</span>}</div>
+     <div className="matches-meta">{m.salary&&<span>{m.salary}</span>}<span>{m.sources?.join(" · ")||m.source}</span>{matchSources(m).includes("Adzuna")&&<a className="matches-adzuna-credit" href="https://www.adzuna.co.uk" target="_blank" rel="noopener noreferrer">Adzuna</a>}{m.posted&&<span>Published {shortLabel(m.posted)}</span>}</div>
    </div>
    <div className="matches-card-actions">
      {m.state==='saved'?<span className="matches-saved">Already saved</span>:<button type="button" className="matches-primary" disabled={busy!==''} onClick={()=>void action(m.key,'save')}>{busy===m.key?'Saving…':'Save to applications'}</button>}
@@ -436,6 +487,7 @@ export function JobMatches({csrf}:{csrf:string}){
      {m.state==='new'&&<button type="button" disabled={busy!==''} onClick={()=>void action(m.key,'dismiss')}>Not relevant</button>}
    </div>
   </article>)}</div>}
+  {matches.length>visibleLimit&&<button type="button" className="matches-primary" onClick={()=>setVisibleLimit(value=>value+60)}>Show more ({matches.length-visibleLimit} remaining)</button>}
   <p className="matches-footer">Automatic feed scans run via GitHub Actions + AWS. The separate scheduled ChatGPT search can find public LinkedIn and other listings; paste its JSON output using Import job findings. Run scan now checks only the configured APIs. Review employer eligibility, hours and travel terms before applying.</p>
  </section>;
 }

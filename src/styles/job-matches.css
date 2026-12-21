@@ -153,3 +153,8 @@
   .matches-geography-summary{gap:10px 12px}
   .matches-geography-summary span{border:0;padding:0}
 }
+
+.matches-evidence-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:12px 0;color:#435b4a;font-size:12px}
+.matches-evidence-grid>div{border:1px solid #d9e4dc;border-radius:6px;padding:10px;background:#f7faf7}
+.matches-evidence-grid strong{color:#244f38}.matches-evidence-grid ul{padding-left:17px;margin:6px 0 0;line-height:1.5}
+.matches-adzuna-credit{display:inline-flex;min-width:116px;min-height:23px;align-items:center;justify-content:center;font-weight:700}

@@ -1,69 +1,57 @@
-# Private UK remote ecommerce job scanner
+# Private job discovery and matching
 
-## Using the board
+The authenticated board at `/admin/job-matches` helps prioritise vacancies for personal review. Saving copies the vacancy into the private application tracker. Dismissing retains the decision across scans. Neither action submits an application to an employer.
 
-- Sign in at https://ryanfitter.co.uk/admin/job-matches.
-- The board shows CV fit, working-arrangement fit and overall heuristic scores, role/seniority tags, hours when supplied, source attribution and explicit remote/UK caveats. Relevance is a SORT option, not a filter. Filter separately by role focus, seniority or hours.
-- **Save to applications** copies a vacancy into the private tracker at `/admin/jobs`. It is not an actual job application.
-- **Not relevant** dismisses a vacancy; future scans will not show it again.
-- Run scan now starts an in-process, nonblocking scan of configured feed APIs (requires your authenticated session + CSRF token). The page checks for completion while it is open.
-- **Import job findings** accepts the compact `{"jobs":[...]}` JSON block from the scheduled ChatGPT search. It adds up to 25 current listings, validates HTTPS URLs, applies the same role-fit profile, deduplicates by company/title and preserves saved/dismissed choices. This is a user-operated import, not a site scan or automatic ChatGPT-to-site sync.
-- The three named matches from the 11 November 2026 ChatGPT search are seeded on first access, with verified job listing links and caveats. This is a *one-off import*, not a live integration with ChatGPT automation output.
+## Scores and evidence (profile version 8)
 
-## Recurring scans
+- **CV and experience fit** is based on the primary role specialism, relevant responsibilities, documented tools and seniority. A strong Shopify, merchandising, catalogue, PIM or marketplace specialism can score very well independently. Explicit essential requirements outside documented experience reduce CV fit.
+- **Working arrangement fit** uses the configurable `WorkingPreferences` profile in `backend/job_profile.py`. Remote is strongly preferred. Office days, mandatory attendance and incompatible location restrictions lower suitability. Weekly hours of 15–20 are ideal, 10–14 attractive, 21–30 suitable, 31–35 lower priority. Full-time is a substantial compromise. Freelance and contractor roles remain eligible.
+- **Evidence confidence** records description coverage, relevant responsibilities, actual remote evidence, contracted hours, geography and engagement evidence. Unknowns are shown for verification.
+- **Opportunity score** combines CV (56%) and working fit (44%), gently moderates uncertain estimates toward 65 and applies strong penalties to confirmed office attendance and geographic incompatibility. A confirmed incompatible geographic restriction caps the score at 20. Worldwide, unverified UK eligibility and individual source identities carry no blanket ceiling or source penalty.
 
-`.github/workflows/job-scan.yml` targets Monday, Wednesday and Friday at **08:00 Europe/London**. Separate 07:00 and 08:00 UTC cron entries cover BST and GMT; the workflow selects the slot from the current London UTC offset. It does not compare against the runner's actual start hour, so GitHub scheduling delays do not cause the scan to be skipped.
+90–100 indicates exceptional potential; 80–89 strong; 70–79 promising; 60–69 material compromises; below 60 weaker fit. These bands describe a deterministic prioritisation estimate. They do not determine employment eligibility.
 
-An extra scan occurs after a successful website deployment, as a health and freshness check. Manual workflow_dispatch is also available on GitHub.
+Descriptions, structured source metadata and scanner warnings are stored separately. Only listing evidence informs classification. UK market metadata does not establish the employer's headquarters, incorporation or payroll arrangements. Remote-labelled jobs are flagged for verification. Optional attendance, occasional attendance, hybrid, office-based and contradictory arrangements are distinguished. Travel distance is available as a separate sort using the user's chosen reference town/postcode; actual attendance location and journey feasibility require confirmation.
 
-GitHub Actions assumes the existing restricted GitHub OIDC deploy role and issues an SSM command *only to the website EC2 instance*. The scan itself executes as unprivileged `ryanfitter-admin`, not root. It writes to `/var/lib/ryanfitter-admin/jobs.sqlite3` alongside (but in separate tables from) the application records.
+The profile uses documented ecommerce trading, merchandising, Shopify, Magento, BigCommerce, Akeneo, product data, multi-channel sales, eBay, SEO, CRM, analytics, conversion and website work. LoftyCards retail operations and LOPT software/project work support systems integration, inventory, automation and product delivery. Customer/merchant success, implementation and business systems roles require relevant commerce or technical context and are assessed as transferable experience. There is no claim of formal enterprise customer-success or specialist platform experience where evidence is absent.
 
-The scanner uses approved third-party JSON sources:
-- [Himalayas Remote Jobs API](https://himalayas.app/docs/remote-jobs-api) — source attributed and external apply link left unchanged.
-- [Remotive public jobs API](https://remotive.com/remote-jobs/api) — source attributed and original Remotive URL preserved.
-- [Jobicy public jobs API](https://jobicy.com) — European or worldwide remote postings from a public API.
-- **Reed Jobseeker API** (optional, requires a Reed developer key) — official search API; no unauthorised scraping.
-- **Adzuna UK jobs API** (optional, requires personal-use app ID and app key) — official search API; adhere to its terms and tier limits.
+## Discovery
 
-Optional API credentials are configured on the host in root-only mode-0600 `/etc/ryanfitter-job-feeds.env`, outside Git. The scan health panel reports each source as success, error or not-configured, which can confirm whether a configured Reed key is being used. Never commit credentials or share them in chat.
+The scanner queries official APIs and assesses titles together with descriptions and source evidence. Search queries include trading, Shopify, ecommerce operations, PIM, catalogue, marketplace, website, analytics, implementation, merchant/customer success, product operations and systems automation. Generic unrelated sales, engineering, executive, compliance and similar roles are excluded.
 
-**Indeed**: the current feed does not ingest Indeed results. Indeed's job-search APIs require partner access, and automated scraping is not authorized without express permission. Indeed also offers a Publisher JavaScript Plugin for displaying its search experience on publisher sites; that is an embedded Indeed search, not a feed that this board can independently score, deduplicate or save. Until an approved data integration is available, add Indeed vacancies manually from the employer/Indeed listing. Do not scrape Indeed.
+| Source | Strategy and bounds |
+| --- | --- |
+| [Himalayas](https://himalayas.app/docs/remote-jobs-api) | Individual keyword searches, GB including worldwide, recent order, up to two pages per term, bounded total time. Optional `HIMALAYAS_API_KEY` uses bearer authentication. Public limits may constrain coverage. |
+| [Remotive](https://github.com/remotive-com/remote-jobs-api) | One broad public feed, local role assessment, six-hour minimum attempt spacing, original attribution/link. Public results may be delayed. |
+| [Jobicy](https://jobicy.com/jobs-rss-feed) | Europe/worldwide queries and individual specialism tags across categories, up to 100 results per request and up to two cursor pages when supplied. |
+| [Reed](https://www.reed.co.uk/developers/jobseeker) | Optional `REED_API_KEY`, keyword search and bounded pagination, limited detail enrichment. |
+| [Adzuna](https://developer.adzuna.com/docs/search) | Optional `ADZUNA_APP_ID` and `ADZUNA_APP_KEY`, UK searches, bounded pagination, attribution. Snippets have lower evidence confidence. |
+| [Greenhouse](https://docs.greenhouse.io/job-board) and [Lever](https://github.com/lever/postings-api) | Selected first-party public employer boards. Configure comma-separated `slug=Display Name` values using `JOB_GREENHOUSE_BOARDS` and `JOB_LEVER_BOARDS` (empty disables). No universal ATS search. |
 
-First-party ATS feeds such as Greenhouse/Lever may be added later for explicitly selected employers. These do not provide a universal cross-employer search API.
+All requests are bounded by per-source time/page limits. Responses are not comprehensive market coverage. HTTP failures and truncated search coverage are reported even if earlier pages produced matches. Credentials belong in root-only `/etc/ryanfitter-job-feeds.env`, outside Git. Indeed and LinkedIn have no authorised direct integration. Manual import remains available for user-provided HTTPS vacancy links and summaries, and does not crawl those services. Use employer listings to confirm details.
 
-LinkedIn, Indeed, YunoJuno and direct employer sites are not part of the website API scanner. The ChatGPT scheduled search already runs Monday, Wednesday and Friday at approximately 08:00 Europe/London and searches publicly accessible results, including LinkedIn and Indeed. Its output now includes a compact JSON import block for this private board. The import is a user-operated bridge; there is no direct webhook from the ChatGPT automation to the site. The scanner never automates or scrapes LinkedIn/Indeed pages.
+## Persistence and re-scoring
 
-## CV, lifestyle and seniority matching
+The existing SQLite tables and application tracker remain intact. New listing JSON records retain up to 30,000 characters of normalized description, quality, original hours, stable source record ID, canonical URL and source aliases. Richer retained evidence and manual notes survive poorer imports. Comparisons use the same retained evidence. Legacy excerpts cannot be reconstructed unless a later source supplies richer data.
 
-Reviewed against the latest uploaded November 2026 CV, not a model-inferred profile:
-- Direct experience includes ecommerce merchandising, catalogues and promotions across 25,000+ SKUs, Shopify, BigCommerce, Akeneo PIM, Magento, SEO, marketing, analytics, CRO, email/CRM, UX-led website redesigns and eBay.
-- Strongest role tags: Ecommerce, Merchandising, Product data & PIM, Marketing, SEO, Analytics & CRO, CRM & email, UX and Marketplace. Feed queries now cover ecommerce/digital and online trading, ecommerce operations, merchandising/category management, product data/PIM, platform operations, SEO/marketing, CRM/email, web analytics/CRO, marketplace and website content; the same CV profile accepts relevant analyst, coordinator, executive, specialist and manager title variations.
-- Specialist **UI design** has weaker demonstrated evidence than ecommerce UX work. Pure engineering or head-of-function roles are treated cautiously.
-- Role tags are derived primarily from job titles, with specification fallback. Seniority labels are title-based: Head / director, Senior / lead, Managerial title, Junior / entry, Not stated. Managerial title does not prove people management.
-- **CV fit (0–100)**: skills, role area, tools and seniority observed in the CV. Explicit essential requirements for recognised commerce platforms not evidenced in the CV receive a stronger deduction than an unstated requirement; this is an evidence gap, not proof the person lacks the skill.
-- **Working fit (0–100)**: remote/hybrid/office evidence and hours relative to preferred 10–30 hours/week. Unstated hours or unclear work arrangements get a modest uncertainty deduction, keeping plausible roles above confirmed full-time or office-based mismatches. Remote-labelled listings remain unverified and receive a modest caution deduction. Ecommerce phrases “onsite merchandising” and “on-site search” are treated as website work, not physical attendance, unless separate office or attendance evidence is present. Compulsory office attendance is penalised; explicitly advertised flexible working and adjustments receive a modest positive marker.
-- **Overall (0–100)**: blended work and CV fit, with caps for mandatory office attendance, geographical eligibility uncertainty and overseas contractor arrangements. These are transparent heuristic estimates, not actual employer eligibility or automated machine learning.
-- **Listing priority (scoring version 4)**: the board defaults to adjusted overall match score, highest first. Other orders include straight-line distance from a chosen reference town/postcode, UK-listed roles first, CV match, working fit, newest and company. The nearest-location sort uses Postcodes.io place/postcode centroids; remote or unlocated listings stay visible after mapped locations. City and listing-source filters are built from the current results, and source filters can be combined. Worldwide claims receive a **−10 working-fit** adjustment and an **overall ceiling of 74**; unspecified UK eligibility gets a **−7 working-fit** adjustment and a **ceiling of 78**. Worldwide independent contractors remain capped at **70 overall**. Himalayas results receive an additional modest **−4 overall points** to avoid letting its broad source dominate. Explicit UK-location restrictions are prioritised, but no employer location or UK payroll is inferred from them.
-- **UK market vs employer country**: Reed and Adzuna UK-market feeds count as UK-listed when the location is a UK place name, not as independently verified UK-incorporated companies. Himalayas search `country=GB` includes both worldwide listings and listings that explicitly include GB in their allowed applicant countries. The scanner differentiates these and warns about incompatible listed timezones. The provider API does **not** supply the employer's country of incorporation; never label a listing UK-owned or American-owned from source or salary alone. Existing saved/dismissed matches are re-scored on access without rewriting human decisions.
-- Explicit accessibility / adjustments signals mean *only that words appear in a listing*. No personal diagnosis or sensitive medical details are stored or sent to the scanner.
-- A remote-job-board category is **not proof of a home-working contract**. Always review the employer listing.
-- Jobs are deduplicated by company and title; saved and dismissed decisions survive scans. Existing results without stored specifications are re-scored from the available role title and summary; those scores can be less precise.
-- Listing dates and vacancy availability may be stale. No automatic employer applications are made.
+Canonical URLs remove known tracking parameters only. Exact source IDs or canonical URLs deduplicate repeated records. Company/title alone no longer merges separate requisitions. Existing keys and saved/dismissed decisions are retained. Distinct URLs with no shared identity remain separate because they may be genuinely different vacancies. Previously merged records cannot be recovered automatically.
 
-## Scan health and audit history
+All retained rows can be compared with the read-only audit tool. The board re-scores legacy rows on access without writing human decisions or application records. The board includes recent non-dismissed rows and saved rows, with all eligible rows scored before sorting and filtering. Explicitly expired vacancies are hidden from the new board and flagged if saved. Missing from a single bounded scan alone does not establish expiry. No database schema change is required for the new JSON fields.
 
-The dashboard's **View scan health & history** panel reports:
-- Last run, success/partial/failure, distinct matched jobs and new matches.
-- How many scanned jobs were already known; how many of those had already been saved in your dashboard.
-- Total saved and dismissed matches.
-- Per-source statuses including success, error and not-configured, plus each source's matching results count.
-- The last 12 scans.
+## Operations and diagnostics
 
-`job_scans` is migrated in place with extra counters and JSON source statuses. Older historical runs display **—** where the original scanner did not record a metric. A zero returned count is not a failure if an API call succeeds; source API limits can affect coverage.
+GitHub Actions schedules Monday, Wednesday and Friday at 08:00 Europe/London, selecting the GMT/BST cron slot. There is a manual workflow and a post-deployment scan. The existing restricted OIDC/SSM workflow runs as the unprivileged private admin user on its website instance. Scan history reports raw results, evaluated and rejected counts, rejection categories, identity duplicates, newly added and updated rows, verification counts, score statistics, request counts, incomplete coverage and errors. Older runs cannot supply counters they did not record. Per-source added/updated counts are attributed to the selected record after cross-source deduplication. Rejected counts include geography and age prefilters, so raw and evaluated counts differ.
 
-## Operational verification
+## Read-only comparison
 
-- Frontend builds and backend authentication/scanner tests must pass in CI.
-- Deployment checks anonymous access to both `/admin/job-matches` and `/admin/api/job-matches`.
-- The scheduled scanner workflow must report successful SSM execution at least once before automatic scans can be considered operational.
-- Authenticated save/dismiss and scan-now should be tested in a browser, since unit tests cannot substitute for Cognito browser flows.
+Run on an authorised snapshot or readable private database, without opening the writable store:
+
+```sh
+git show 62a4b08:backend/job_profile.py > /tmp/job-profile-v7.py
+python -m backend.job_match_audit --database /path/to/jobs.sqlite3 --baseline-profile /tmp/job-profile-v7.py
+python -m backend.job_match_audit --fixture backend/tests/fixtures/job_match_calibration.json --baseline-profile /tmp/job-profile-v7.py
+```
+
+The audit opens SQLite in read-only mode and prints aggregate scores, source/state counts, UK groups, reconstructed binding caps and recent scan records. The optional bug-only comparison approximates the previous scoring model after warning, hours and negation fixes. Use `--include-titles` only for private authorised review or public/synthetic examples. `--public-sample` queries the selected first-party public boards. No user state is written.
+
+See [JOB_MATCH_AUDIT.md](JOB_MATCH_AUDIT.md) for the baseline investigation and comparison. Deployment and any production data changes require separate approval.

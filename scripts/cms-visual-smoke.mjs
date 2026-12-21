@@ -6,7 +6,7 @@ import {chromium} from 'playwright';
 import blankSite from '../src/cms/defaults.json' with {type:'json'};
 import starterSite from '../src/cms/starter.json' with {type:'json'};
 
-const browser=await chromium.launch({headless:true});
+const browser=await chromium.launch({headless:true,...(process.env.TEST_BROWSER?{executablePath:process.env.TEST_BROWSER}:{})});
 const page=await browser.newPage({viewport:{width:1600,height:900}});
 const json=data=>({status:200,contentType:'application/json',body:JSON.stringify(data)});
 let persistedDraft=structuredClone(blankSite),revision=0,saves=0;
@@ -273,12 +273,12 @@ try{
     engagement_route:'Independent contractor',
     uk_eligibility:'Worldwide remote — no UK-specific employment terms confirmed',
     uk_group:'worldwide',geography_adjustment:-10,source_adjustment:-4,cross_border_review:true,
-    remote_status:'Remote-labelled (unverified)',hours_fit:'Hours within 30/week',
+    remote_status:'Remote-labelled (unverified)',remote_group:'remote_labelled',hours_fit:'Hours within 30/week',hours_min:5,hours_max:15,evidence_score:65,
     fit_evidence:['Worldwide independent-contractor: verify invoicing.'],
     apply_url:'https://example.com/world-job'
   };
   const ukListed={...worldContract,key:'uk-test',company:'UK Listed Demo',score:86,
-    cv_score:82,lifestyle_score:88,source:'Reed',location:'UK remote',
+    cv_score:82,lifestyle_score:88,evidence_score:92,remote_group:'remote',hours_min:18,hours_max:18,source:'Reed',location:'London',
     uk_group:'uk_listed',uk_eligibility:'UK listed as eligible — employment terms unverified',
     cross_border_review:false,source_adjustment:0,geography_adjustment:0,
     apply_url:'https://example.com/uk-job'};
@@ -339,6 +339,15 @@ try{
   assert.equal(await page.getByText('No matching vacancies').count(),1);
   await page.getByRole('button',{name:'Reset filters'}).click();
   assert.equal(await page.getByText('International contractor — review before applying').count(),1);
+  await page.getByLabel('Remote arrangement').selectOption('remote');
+  assert.equal(await page.locator('.matches-card').count(),1);
+  await page.getByLabel('Min. evidence confidence').selectOption('80');
+  assert.equal(await page.locator('.matches-card').count(),1);
+  await page.getByLabel('City').selectOption('London');
+  assert.equal(await page.locator('.matches-card').count(),1);
+  await page.getByLabel('City').selectOption('__remote__');
+  assert.equal(await page.getByText('No matching vacancies').count(),1);
+  await page.getByRole('button',{name:'Reset filters'}).click();
   console.log('Workspace smoke passed: overview, Work board create/move, overseas job warning and advanced filters.');
   console.log('CMS browser smoke passed: centred canvas, responsive presets, sidebar-only templates, save/reload draft persistence, no recurring prompt, case studies and mobile editing.');
 }finally{
